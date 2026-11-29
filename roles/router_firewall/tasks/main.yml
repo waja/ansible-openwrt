@@ -282,8 +282,8 @@
       {{
         router_firewall_uci_show.result
         | regex_replace(
-            "(?ms)^(firewall\\\\.[^.]+\\\\.[^=]+)='(?:[^']|'\\\\\\\\'')*'",
-            "\\\\1=''"
+            "(?ms)^(firewall\\.[^.]+\\.[^=]+)='(?:[^']|'\\\\'')*'",
+            "\\1=''"
           )
       }}
   changed_when: false
