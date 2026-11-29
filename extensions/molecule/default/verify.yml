@@ -829,6 +829,7 @@
         | grep -E "cfg[0-9a-f]+=zone$"
         | tail -n 1
         | cut -d. -f2
+        | cut -d= -f1
       register: router_firewall_unnamed_zone_show
       changed_when: false
 
@@ -836,6 +837,11 @@
       ansible.builtin.set_fact:
         router_firewall_unnamed_zone_id: >-
           {{ router_firewall_unnamed_zone_show.stdout | trim }}
+
+    - name: Assert the unnamed zone ID was resolved
+      ansible.builtin.assert:
+        that:
+          - router_firewall_unnamed_zone_id is match('^cfg[0-9a-f]+$')
 
     - name: Repair an existing anonymous zone without a name
       ansible.builtin.include_role:
@@ -846,7 +852,7 @@
           {{
             {
               router_firewall_unnamed_zone_id: {
-                'name': 'unnamed_repair'
+                'name': 'unnamed_fix'
               }
             }
           }}
@@ -857,7 +863,7 @@
         config: firewall
         type: zone
         option: name
-        find: unnamed_repair
+        find: unnamed_fix
       register: router_firewall_unnamed_zone_repaired
       changed_when: false
 
@@ -1057,16 +1063,16 @@
             type: zone
             name: guest_id
             value:
-              name: current_guest
+              name: cur_guest
               network:
                 - lan
           - command: section
             config: firewall
             type: rule
-            name: current_guest_rule
+            name: cur_guest_rule
             value:
-              name: current_guest_rule
-              src: current_guest
+              name: cur_guest_rule
+              src: cur_guest
               target: ACCEPT
 
     - name: Capture reference validation for a named zone ID
@@ -1078,7 +1084,7 @@
             router_firewall_apply_runtime_changes: false
             router_firewall_zones:
               guest_id:
-                name: requested_guest
+                name: req_guest
                 state: absent
       rescue:
         - name: Record the named zone reference validation failure
@@ -1107,7 +1113,7 @@
             'firewall.guest_id=zone'
             in router_firewall_named_id_reference_show.result
           - >-
-            "firewall.current_guest_rule.src='current_guest'"
+            "firewall.cur_guest_rule.src='cur_guest'"
             in router_firewall_named_id_reference_show.result
 
     - name: Create a zone referenced only by a redirect reflection list
@@ -2069,17 +2075,29 @@
       register: router_firewall_named_precedence_matches
       changed_when: false
 
+    - name: Resolve the anonymous precedence rule section ID
+      ansible.builtin.raw: >-
+        uci -X show firewall
+        | grep -F ".name='molecule_named_precedence'"
+        | grep -E '^firewall\.cfg[0-9a-f]+\.name='
+        | cut -d. -f2
+      register: router_firewall_named_precedence_anonymous_id
+      changed_when: false
+
+    - name: Assert the anonymous precedence rule ID was resolved
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_firewall_named_precedence_anonymous_id.stdout | trim
+            is match('^cfg[0-9a-f]+$')
+
     - name: Read the anonymous precedence rule target
       community.openwrt.uci:
         command: get
         key: >-
           {{
             'firewall.'
-            ~ (
-              router_firewall_named_precedence_matches.result_list
-              | select('match', '^@rule\\[')
-              | first
-            )
+            ~ (router_firewall_named_precedence_anonymous_id.stdout | trim)
             ~ '.target'
           }}
       register: router_firewall_named_precedence_anonymous_target
