@@ -1048,6 +1048,68 @@
             'firewall.ref_forward_test=forwarding'
             in router_firewall_referenced_zone_show.result
 
+    - name: Create a named zone referenced by a firewall rule
+      community.openwrt.uci:
+        autocommit: true
+        operations:
+          - command: section
+            config: firewall
+            type: zone
+            name: guest_id
+            value:
+              name: current_guest
+              network:
+                - lan
+          - command: section
+            config: firewall
+            type: rule
+            name: current_guest_rule
+            value:
+              name: current_guest_rule
+              src: current_guest
+              target: ACCEPT
+
+    - name: Capture reference validation for a named zone ID
+      block:
+        - name: Attempt to remove a named zone with a different requested name
+          ansible.builtin.include_role:
+            name: router_firewall
+          vars:
+            router_firewall_apply_runtime_changes: false
+            router_firewall_zones:
+              guest_id:
+                name: requested_guest
+                state: absent
+      rescue:
+        - name: Record the named zone reference validation failure
+          ansible.builtin.set_fact:
+            router_firewall_named_id_reference_failure: >-
+              {{ ansible_failed_task.name }}
+
+    - name: Assert a named zone cannot be removed while referenced
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_firewall_named_id_reference_failure
+            == 'Reject removal of referenced firewall zones'
+
+    - name: Verify the named zone and its rule remain
+      community.openwrt.uci:
+        command: show
+        config: firewall
+      register: router_firewall_named_id_reference_show
+      changed_when: false
+
+    - name: Assert the named zone reference was preserved
+      ansible.builtin.assert:
+        that:
+          - >-
+            'firewall.guest_id=zone'
+            in router_firewall_named_id_reference_show.result
+          - >-
+            "firewall.current_guest_rule.src='current_guest'"
+            in router_firewall_named_id_reference_show.result
+
     - name: Create a zone referenced only by a redirect reflection list
       community.openwrt.uci:
         autocommit: true
