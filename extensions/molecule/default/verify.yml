@@ -1873,21 +1873,28 @@
 
     - name: Verify generated-ID rule null removal is persisted
       ansible.builtin.raw: |
-        section_pattern="^config rule '"
-        section_pattern="${section_pattern}${router_firewall_generated_"
-        section_pattern="${section_pattern}id_rule_id}"
-        section_pattern="${section_pattern}'$/,/^config /p"
-        rule_config="$(sed -n "$section_pattern" /etc/config/firewall)"
-        printf '%s\n' "$rule_config" | \
-          grep -F "option name 'molecule_generated_id_rule'" >/dev/null || {
-            echo "Generated-ID rule was not persisted"
-            exit 1
+        awk -v marker="option name 'molecule_generated_id_rule'" \
+          -v option="option dest_port '9443'" '
+          function check_section() {
+            if (index(section, marker)) {
+              found = 1
+              if (index(section, option)) has_option = 1
+            }
           }
-        if printf '%s\n' "$rule_config" | \
-          grep -F "option dest_port '9443'"; then
-          echo "Removed generated-ID dest_port remains persisted"
+          /^config / {
+            check_section()
+            section = $0 "\n"
+            next
+          }
+          { section = section $0 "\n" }
+          END {
+            check_section()
+            if (!found || has_option) exit 1
+          }
+        ' /etc/config/firewall || {
+          echo "Generated-ID rule null removal was not persisted"
           exit 1
-        fi
+        }
         test -z "$(uci changes firewall)" || {
           echo "Uncommitted changes remain after generated-ID null removal"
           exit 1
