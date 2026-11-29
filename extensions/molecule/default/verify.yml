@@ -1262,7 +1262,7 @@
                 suffix\\
           - command: add
             config: firewall
-            type: "vendor'preview"
+            type: "vendor.preview='"
           - command: section
             config: firewall
             type: rule
@@ -1349,7 +1349,7 @@
             not in router_firewall_apostrophe_type_show.result
           - >-
             router_firewall_apostrophe_type_show.result
-            is search("=vendor'preview")
+            is search("=vendor.preview='")
 
     - name: Remove an option after multiline and trailing-backslash UCI values
       ansible.builtin.include_role:
