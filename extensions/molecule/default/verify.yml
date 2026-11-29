@@ -1378,6 +1378,26 @@
             'firewall.snapafter.network='
             not in router_firewall_snapshot_parsing_show.result
 
+    - name: Verify snapshot parsing changes are persisted and committed
+      ansible.builtin.raw: |
+        zone_config="$(sed -n \
+          "/^config zone 'snapafter'$/,/^config /p" /etc/config/firewall)"
+        printf '%s\n' "$zone_config" | \
+          grep -F "option input 'ACCEPT'" >/dev/null || {
+            echo "Missing persisted snapafter zone"
+            exit 1
+          }
+        if printf '%s\n' "$zone_config" | \
+          grep -E "^[[:space:]]*(option|list) network "; then
+          echo "Removed snapafter network option remains persisted"
+          exit 1
+        fi
+        test -z "$(uci changes firewall)" || {
+          echo "Uncommitted changes remain after snapshot parsing test"
+          exit 1
+        }
+      changed_when: false
+
     - name: Update a managed firewall zone while unrelated sections exist
       ansible.builtin.include_role:
         name: router_firewall
@@ -1688,6 +1708,36 @@
           - router_firewall_generated_null_rule_section.result == 'rule'
           - router_firewall_generated_null_rule_dest_port.result == ''
 
+    - name: Verify adopted anonymous rule null removal is persisted
+      ansible.builtin.raw: |
+        awk -v marker="option name 'molecule_generated_null_rule'" \
+          -v option="option dest_port " '
+          function check_section() {
+            if (index(section, marker)) {
+              found = 1
+              if (index(section, option)) has_option = 1
+            }
+          }
+          /^config / {
+            check_section()
+            section = $0 "\n"
+            next
+          }
+          { section = section $0 "\n" }
+          END {
+            check_section()
+            if (!found || has_option) exit 1
+          }
+        ' /etc/config/firewall || {
+          echo "Anonymous rule null removal was not persisted"
+          exit 1
+        }
+        test -z "$(uci changes firewall)" || {
+          echo "Uncommitted changes remain after anonymous rule null removal"
+          exit 1
+        }
+      changed_when: false
+
     - name: Create an anonymous firewall rule for adoption
       community.openwrt.uci:
         autocommit: true
@@ -1820,6 +1870,29 @@
             | length == 1
           - router_firewall_generated_id_rule_section.result == 'rule'
           - router_firewall_generated_id_rule_dest_port.result == ''
+
+    - name: Verify generated-ID rule null removal is persisted
+      ansible.builtin.raw: |
+        section_pattern="^config rule '"
+        section_pattern="${section_pattern}${router_firewall_generated_"
+        section_pattern="${section_pattern}id_rule_id}"
+        section_pattern="${section_pattern}'$/,/^config /p"
+        rule_config="$(sed -n "$section_pattern" /etc/config/firewall)"
+        printf '%s\n' "$rule_config" | \
+          grep -F "option name 'molecule_generated_id_rule'" >/dev/null || {
+            echo "Generated-ID rule was not persisted"
+            exit 1
+          }
+        if printf '%s\n' "$rule_config" | \
+          grep -F "option dest_port '9443'"; then
+          echo "Removed generated-ID dest_port remains persisted"
+          exit 1
+        fi
+        test -z "$(uci changes firewall)" || {
+          echo "Uncommitted changes remain after generated-ID null removal"
+          exit 1
+        }
+      changed_when: false
 
     - name: Create two anonymous firewall rules with an ambiguous name
       community.openwrt.uci:
