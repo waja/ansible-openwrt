@@ -1192,6 +1192,17 @@
                 prefix
                 firewall.snapdecoy=zone
                 suffix\\
+          - command: add
+            config: firewall
+            type: "vendor'preview"
+          - command: section
+            config: firewall
+            type: rule
+            name: old_rule
+            value:
+              name: old_rule
+              src: lan
+              target: ACCEPT
           - command: section
             config: firewall
             type: redirect
@@ -1245,6 +1256,32 @@
       ansible.builtin.assert:
         that:
           - router_firewall_snapshot_decoy.result == 'redirect'
+
+    - name: Remove a rule after an apostrophe section type
+      ansible.builtin.include_role:
+        name: router_firewall
+      vars:
+        router_firewall_apply_runtime_changes: false
+        router_firewall_rules:
+          old_rule:
+            state: absent
+
+    - name: Read firewall configuration after apostrophe section-type test
+      community.openwrt.uci:
+        command: show
+        config: firewall
+      register: router_firewall_apostrophe_type_show
+      changed_when: false
+
+    - name: Verify apostrophe section types preserve later headers
+      ansible.builtin.assert:
+        that:
+          - >-
+            'firewall.old_rule=rule'
+            not in router_firewall_apostrophe_type_show.result
+          - >-
+            router_firewall_apostrophe_type_show.result
+            is search("=vendor'preview")
 
     - name: Remove an option after multiline and trailing-backslash UCI values
       ansible.builtin.include_role:
@@ -1632,6 +1669,88 @@
         that:
           - router_firewall_adopted_rule.result_list | length == 1
           - router_firewall_adopted_rule_target.result == 'ACCEPT'
+
+    - name: Create an anonymous rule for generated-ID null removal
+      community.openwrt.uci:
+        autocommit: true
+        operations:
+          - command: add
+            config: firewall
+            type: rule
+          - command: set
+            key: firewall.@rule[-1].name
+            value: molecule_generated_id_rule
+          - command: set
+            key: firewall.@rule[-1].src
+            value: guest_test
+          - command: set
+            key: firewall.@rule[-1].dest_port
+            value: "9443"
+          - command: set
+            key: firewall.@rule[-1].target
+            value: ACCEPT
+
+    - name: Resolve the generated rule ID from UCI
+      ansible.builtin.raw: >-
+        uci -X show firewall
+        | grep -F "molecule_generated_id_rule"
+        | cut -d. -f2
+      register: router_firewall_generated_id_rule_show
+      changed_when: false
+
+    - name: Store the generated rule ID
+      ansible.builtin.set_fact:
+        router_firewall_generated_id_rule_id: >-
+          {{ router_firewall_generated_id_rule_show.stdout | trim }}
+
+    - name: Remove a null option using the generated rule ID
+      ansible.builtin.include_role:
+        name: router_firewall
+      vars:
+        router_firewall_apply_runtime_changes: false
+        router_firewall_rules: >-
+          {{
+            {
+              router_firewall_generated_id_rule_id: {
+                'dest_port': none
+              }
+            }
+          }}
+
+    - name: Find the generated rule after null removal
+      community.openwrt.uci:
+        command: find_all
+        config: firewall
+        type: rule
+        option: name
+        find: molecule_generated_id_rule
+      register: router_firewall_generated_id_rule_after_removal
+      changed_when: false
+
+    - name: Read the generated rule section after null removal
+      community.openwrt.uci:
+        command: get
+        key: "firewall.{{ router_firewall_generated_id_rule_id }}"
+      register: router_firewall_generated_id_rule_section
+      changed_when: false
+
+    - name: Read the generated rule option after null removal
+      community.openwrt.uci:
+        command: get
+        key: "firewall.{{ router_firewall_generated_id_rule_id }}.dest_port"
+      register: router_firewall_generated_id_rule_dest_port
+      changed_when: false
+      failed_when: false
+
+    - name: Verify generated-ID null removal preserves the rule
+      ansible.builtin.assert:
+        that:
+          - router_firewall_generated_id_rule_id is match('^cfg[0-9a-f]+$')
+          - >-
+            router_firewall_generated_id_rule_after_removal.result_list
+            | length == 1
+          - router_firewall_generated_id_rule_section.result == 'rule'
+          - router_firewall_generated_id_rule_dest_port.result == ''
 
     - name: Create two anonymous firewall rules with an ambiguous name
       community.openwrt.uci:
