@@ -2919,3 +2919,224 @@
 
     - name: Verify declarative inter-zone forwardings
       ansible.builtin.include_tasks: tasks/verify_firewall_forwardings.yml
+
+    - name: Create named firewall sections for snapshot resolution coverage
+      community.openwrt.uci:
+        autocommit: true
+        operations:
+          - command: section
+            config: firewall
+            type: zone
+            name: snapshot_named_zone
+            value:
+              name: snapshot_named_zone
+              network:
+                - lan
+          - command: section
+            config: firewall
+            type: rule
+            name: snapshot_named_rule
+            value:
+              name: snapshot_named_rule
+              src: guest_test
+              target: ACCEPT
+
+    - name: Resolve a named zone from the firewall snapshot
+      ansible.builtin.include_role:
+        name: router_firewall
+      vars:
+        router_firewall_apply_runtime_changes: false
+        router_firewall_zones:
+          snapshot_named_zone:
+            state: absent
+
+    - name: Verify named zone resolution uses the snapshot
+      ansible.builtin.assert:
+        that:
+          - >-
+            (
+              router_firewall_named_zones.results
+              | selectattr('item.key', 'equalto', 'snapshot_named_zone')
+              | map(attribute='result')
+              | first
+            ) == 'zone'
+
+    - name: Resolve a named rule from the firewall snapshot
+      ansible.builtin.include_role:
+        name: router_firewall
+      vars:
+        router_firewall_apply_runtime_changes: false
+        router_firewall_rules:
+          snapshot_named_rule:
+            state: absent
+
+    - name: Verify named rule resolution uses the snapshot
+      ansible.builtin.assert:
+        that:
+          - >-
+            (
+              router_firewall_named_rules.results
+              | selectattr('item.key', 'equalto', 'snapshot_named_rule')
+              | map(attribute='result')
+              | first
+            ) == 'rule'
+
+    - name: Create anonymous firewall sections for fallback coverage
+      community.openwrt.uci:
+        autocommit: true
+        operations:
+          - command: add
+            config: firewall
+            type: zone
+          - command: set
+            key: firewall.@zone[-1].name
+            value: snapshot_fallback_zone
+          - command: add
+            config: firewall
+            type: rule
+          - command: set
+            key: firewall.@rule[-1].name
+            value: snapshot_fallback_rule
+          - command: set
+            key: firewall.@rule[-1].src
+            value: guest_test
+          - command: set
+            key: firewall.@rule[-1].target
+            value: ACCEPT
+
+    - name: Read generated anonymous firewall section IDs
+      ansible.builtin.raw: |
+        uci -X show firewall |
+          grep -F ".name='snapshot_fallback_zone'" |
+          grep -E '^firewall\\.cfg[0-9a-f]+\\.name=' |
+          cut -d. -f2
+        uci -X show firewall |
+          grep -F ".name='snapshot_fallback_rule'" |
+          grep -E '^firewall\\.cfg[0-9a-f]+\\.name=' |
+          cut -d. -f2
+      register: router_firewall_snapshot_fallback_ids
+      changed_when: false
+
+    - name: Store generated anonymous firewall section IDs
+      ansible.builtin.set_fact:
+        router_firewall_snapshot_fallback_zone_id: >-
+          {{ router_firewall_snapshot_fallback_ids.stdout_lines[0] }}
+        router_firewall_snapshot_fallback_rule_id: >-
+          {{ router_firewall_snapshot_fallback_ids.stdout_lines[1] }}
+      changed_when: false
+
+    - name: Verify generated firewall section IDs were discovered
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_firewall_snapshot_fallback_zone_id
+            is match('^cfg[0-9a-f]+$')
+          - >-
+            router_firewall_snapshot_fallback_rule_id
+            is match('^cfg[0-9a-f]+$')
+
+    - name: Resolve a generated zone through the targeted fallback lookup
+      ansible.builtin.include_role:
+        name: router_firewall
+      vars:
+        router_firewall_apply_runtime_changes: false
+        router_firewall_zones: >-
+          {{
+            {
+              router_firewall_snapshot_fallback_zone_id: {
+                'state': 'absent'
+              }
+            }
+          }}
+
+    - name: Verify generated zone fallback resolves its section type
+      ansible.builtin.assert:
+        that:
+          - >-
+            (
+              router_firewall_named_zones.results
+              | selectattr(
+                  'item.key',
+                  'equalto',
+                  router_firewall_snapshot_fallback_zone_id
+                )
+              | map(attribute='result')
+              | first
+            ) == 'zone'
+
+    - name: Resolve a generated rule through the targeted fallback lookup
+      ansible.builtin.include_role:
+        name: router_firewall
+      vars:
+        router_firewall_apply_runtime_changes: false
+        router_firewall_rules: >-
+          {{
+            {
+              router_firewall_snapshot_fallback_rule_id: {
+                'state': 'absent'
+              }
+            }
+          }}
+
+    - name: Verify generated rule fallback resolves its section type
+      ansible.builtin.assert:
+        that:
+          - >-
+            (
+              router_firewall_named_rules.results
+              | selectattr(
+                  'item.key',
+                  'equalto',
+                  router_firewall_snapshot_fallback_rule_id
+                )
+              | map(attribute='result')
+              | first
+            ) == 'rule'
+
+    - name: Verify an unknown zone ID resolves to an empty section type
+      ansible.builtin.include_role:
+        name: router_firewall
+      vars:
+        router_firewall_apply_runtime_changes: false
+        router_firewall_zones:
+          snapshot_unknown_zone:
+            state: absent
+
+    - name: Assert unknown zone IDs remain unresolved
+      ansible.builtin.assert:
+        that:
+          - >-
+            (
+              router_firewall_named_zones.results
+              | selectattr(
+                  'item.key',
+                  'equalto',
+                  'snapshot_unknown_zone'
+                )
+              | map(attribute='result')
+              | first
+            ) == ''
+
+    - name: Verify an unknown rule ID resolves to an empty section type
+      ansible.builtin.include_role:
+        name: router_firewall
+      vars:
+        router_firewall_apply_runtime_changes: false
+        router_firewall_rules:
+          snapshot_unknown_rule:
+            state: absent
+
+    - name: Assert unknown rule IDs remain unresolved
+      ansible.builtin.assert:
+        that:
+          - >-
+            (
+              router_firewall_named_rules.results
+              | selectattr(
+                  'item.key',
+                  'equalto',
+                  'snapshot_unknown_rule'
+                )
+              | map(attribute='result')
+              | first
+            ) == ''
