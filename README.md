@@ -221,7 +221,7 @@ See the [router configuration overview](docs/configuration.md) for playbook usag
   option removal, plus optional WAN access for additional Dropbear ports
 - `roles/router_packages/` — package installation and restart handling
 - `roles/router_base/` — base service configuration
-- `roles/router_network/` — IPv4 interface addressing and per-interface DHCP server settings
+- `roles/router_network/` — MAC-based physical port naming, IPv4 interface addressing, and per-interface DHCP server settings
 - `roles/router_snmpd/` — optional SNMP community configuration
 - `roles/router_librenms/` — optional LibreNMS wireless sensor integration
 - `roles/router_tailscale/` — optional Tailscale daemon and tailnet setup

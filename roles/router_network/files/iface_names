@@ -1,0 +1,281 @@
+#!/bin/sh /etc/rc.common
+# Rename physical network interfaces by MAC address before netifd starts.
+# The MAC-to-name mapping is maintained in /etc/config/iface_names.
+
+START=15
+
+SYS_CLASS_NET="${SYS_CLASS_NET:-/sys/class/net}"
+TEMP_PREFIX=pn_tmp
+
+if ! command -v config_load >/dev/null 2>&1 && [ -r /lib/functions.sh ]; then
+        . /lib/functions.sh
+fi
+
+log() {
+        logger -t iface_names "$*"
+}
+
+find_by_mac() {
+        wanted=$(printf '%s' "$1" | tr 'A-F' 'a-f')
+        for path in "$SYS_CLASS_NET"/*; do
+                [ -e "$path/device" ] || continue
+                address=$(cat "$path/address" 2>/dev/null) || continue
+                [ "$(printf '%s' "$address" | tr 'A-F' 'a-f')" = "$wanted" ] || continue
+                basename "$path"
+                return 0
+        done
+        return 1
+}
+
+validate_entry() {
+        mac=$(printf '%s' "$1" | tr 'A-F' 'a-f')
+        name="$2"
+        case "$mac" in
+                [0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]) ;;
+                *) log "invalid MAC address '$1'"; return 1 ;;
+        esac
+        case "$name" in
+                ''|.|..|-*|*[!a-zA-Z0-9_.-]*|"$TEMP_PREFIX"*)
+                        log "invalid or reserved interface name '$name'"
+                        return 1
+                        ;;
+        esac
+        [ "${#name}" -le 15 ] || {
+                log "interface name '$name' exceeds Linux's 15-character limit"
+                return 1
+        }
+        case " $SEEN_MACS " in
+                *" $mac "*) log "duplicate MAC address '$mac'"; return 1 ;;
+        esac
+        case " $SEEN_NAMES " in
+                *" $name "*) log "duplicate target name '$name'"; return 1 ;;
+        esac
+        SEEN_MACS="$SEEN_MACS $mac"
+        SEEN_NAMES="$SEEN_NAMES $name"
+}
+
+validate_config_entry() {
+        config_get mac "$1" mac
+        config_get name "$1" name
+        [ -n "$mac" ] && [ -n "$name" ] && validate_entry "$mac" "$name" || CONFIG_VALID=0
+}
+
+check_mac_entry() {
+        config_get mac "$1" mac
+        wanted=$(printf '%s' "$mac" | tr 'A-F' 'a-f')
+        matches=0
+        for path in "$SYS_CLASS_NET"/*; do
+                [ -e "$path/device" ] || continue
+                address=$(cat "$path/address" 2>/dev/null) || continue
+                address=$(printf '%s' "$address" | tr 'A-F' 'a-f')
+                [ "$address" = "$wanted" ] || continue
+                matches=$((matches + 1))
+        done
+        if [ "$matches" -gt 1 ]; then
+                log "MAC address '$mac' matches multiple physical interfaces"
+                CONFIG_VALID=0
+        fi
+}
+
+check_target_entry() {
+        config_get mac "$1" mac
+        config_get name "$1" name
+        current=$(find_by_mac "$mac") || return 0
+        [ "$current" = "$name" ] && return 0
+
+        if [ -e "$SYS_CLASS_NET/$name" ]; then
+                target_mac=$(cat "$SYS_CLASS_NET/$name/address" 2>/dev/null | tr 'A-F' 'a-f')
+                target_physical=$(find_by_mac "$target_mac")
+                case " $SEEN_MACS " in
+                        *" $target_mac "*)
+                                [ "$target_physical" = "$name" ] && return 0
+                                ;;
+                esac
+                log "target name '$name' is already used by an unrelated interface"
+                CONFIG_VALID=0
+        fi
+}
+
+check_temp_entry() {
+        config_get mac "$1" mac
+        config_get name "$1" name
+        temp_name="${TEMP_PREFIX}${ENTRY_COUNT}"
+        ENTRY_COUNT=$((ENTRY_COUNT + 1))
+        current=$(find_by_mac "$mac") || return 0
+        [ "$current" = "$name" ] && return 0
+        if [ -e "$SYS_CLASS_NET/$temp_name" ]; then
+                log "temporary interface name '$temp_name' is already in use"
+                CONFIG_VALID=0
+        fi
+}
+
+
+check_link_state_entry() {
+        config_get mac "$1" mac
+        config_get name "$1" name
+        current=$(find_by_mac "$mac") || return 0
+        [ "$current" = "$name" ] && return 0
+
+        flags=$(cat "$SYS_CLASS_NET/$current/flags" 2>/dev/null) || {
+                log "could not determine link state for '$current'"
+                CONFIG_VALID=0
+                return 0
+        }
+        case "$flags" in
+                0x[0-9a-fA-F]*|[0-9]*) ;;
+                *)
+                        log "invalid link flags for '$current': $flags"
+                        CONFIG_VALID=0
+                        return 0
+                        ;;
+        esac
+        if [ $((flags & 1)) -ne 0 ]; then
+                log "interface '$current' is up; refusing to rename before network shutdown"
+                CONFIG_VALID=0
+        fi
+}
+
+
+record_original_entry() {
+        config_get mac "$1" mac
+        current=$(find_by_mac "$mac") || current=''
+        eval "ORIGINAL_NAME_$ENTRY_COUNT=\$current"
+        ENTRY_COUNT=$((ENTRY_COUNT + 1))
+}
+
+get_original_name() {
+        variable="ORIGINAL_NAME_$1"
+        eval "original_name=\${$variable-}"
+}
+
+rollback_to_temp() {
+        config_get mac "$1" mac
+        config_get name "$1" name
+        temp_name="${TEMP_PREFIX}${ENTRY_COUNT}"
+        get_original_name "$ENTRY_COUNT"
+        ENTRY_COUNT=$((ENTRY_COUNT + 1))
+        [ -n "$original_name" ] || return 0
+        current=$(find_by_mac "$mac") || return 0
+        [ "$current" = "$original_name" ] && return 0
+        [ "$current" = "$temp_name" ] && return 0
+        ip link set dev "$current" name "$temp_name" || {
+                log "could not move '$current' back to '$temp_name' during rollback"
+                ROLLBACK_FAILED=1
+        }
+}
+
+rollback_to_original() {
+        config_get mac "$1" mac
+        temp_name="${TEMP_PREFIX}${ENTRY_COUNT}"
+        get_original_name "$ENTRY_COUNT"
+        ENTRY_COUNT=$((ENTRY_COUNT + 1))
+        [ -n "$original_name" ] || return 0
+        current=$(find_by_mac "$mac") || return 0
+        [ "$current" = "$temp_name" ] || return 0
+        ip link set dev "$current" name "$original_name" || {
+                log "could not restore '$current' to '$original_name'"
+                ROLLBACK_FAILED=1
+        }
+}
+
+rollback_renames() {
+        ROLLBACK_FAILED=0
+        ENTRY_COUNT=0
+        config_foreach rollback_to_temp port
+        ENTRY_COUNT=0
+        config_foreach rollback_to_original port
+        [ "$ROLLBACK_FAILED" -eq 0 ] || log "rollback incomplete; manual recovery may be required"
+}
+
+rename_to_temp() {
+        config_get mac "$1" mac
+        config_get name "$1" name
+        temp_name="${TEMP_PREFIX}${ENTRY_COUNT}"
+        ENTRY_COUNT=$((ENTRY_COUNT + 1))
+
+        current=$(find_by_mac "$mac") || {
+                log "no physical interface found for MAC $mac"
+                return 0
+        }
+        [ "$current" = "$name" ] && return 0
+        ip link set dev "$current" name "$temp_name" || {
+                log "could not rename '$current' to '$temp_name'"
+                RENAME_FAILED=1
+        }
+}
+
+rename_to_target() {
+        config_get mac "$1" mac
+        config_get name "$1" name
+        temp_name="${TEMP_PREFIX}${ENTRY_COUNT}"
+        ENTRY_COUNT=$((ENTRY_COUNT + 1))
+        current=$(find_by_mac "$mac") || return 0
+        [ "$current" = "$temp_name" ] || return 0
+        ip link set dev "$current" name "$name" || {
+                log "could not rename '$current' to '$name'"
+                RENAME_FAILED=1
+                return 0
+        }
+        log "renamed $current to $name (MAC $mac)"
+}
+
+start() {
+        config_load iface_names || {
+                log "could not load /etc/config/iface_names"
+                return 1
+        }
+
+        SEEN_MACS=''
+        SEEN_NAMES=''
+        CONFIG_VALID=1
+        config_foreach validate_config_entry port
+        [ "$CONFIG_VALID" -eq 1 ] || {
+                log "refusing to apply invalid interface mapping"
+                return 1
+        }
+
+        config_foreach check_mac_entry port
+        [ "$CONFIG_VALID" -eq 1 ] || {
+                log "refusing to rename interfaces with ambiguous MAC addresses"
+                return 1
+        }
+
+        config_foreach check_target_entry port
+        [ "$CONFIG_VALID" -eq 1 ] || {
+                log "refusing to rename interfaces because a target name is occupied"
+                return 1
+        }
+
+        ENTRY_COUNT=0
+        config_foreach check_temp_entry port
+        [ "$CONFIG_VALID" -eq 1 ] || {
+                log "refusing to rename interfaces because a temporary name is occupied"
+                return 1
+        }
+
+        config_foreach check_link_state_entry port
+        [ "$CONFIG_VALID" -eq 1 ] || {
+                log "refusing to rename interfaces because one or more interfaces are up"
+                return 1
+        }
+
+        ENTRY_COUNT=0
+        config_foreach record_original_entry port
+
+        ENTRY_COUNT=0
+        RENAME_FAILED=0
+        config_foreach rename_to_temp port
+        [ "$RENAME_FAILED" -eq 0 ] || {
+                log "interface rename first phase failed; restoring original names"
+                rollback_renames
+                return 1
+        }
+
+        ENTRY_COUNT=0
+        config_foreach rename_to_target port
+        [ "$RENAME_FAILED" -eq 0 ] || {
+                log "interface rename second phase failed; restoring original names"
+                rollback_renames
+                return 1
+        }
+}
