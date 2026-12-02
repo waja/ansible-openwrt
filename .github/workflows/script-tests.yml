@@ -90,6 +90,8 @@ jobs:
                 roles/router_storage/files/*|\
                 roles/router_storage/tasks/*|\
                 roles/router_storage/defaults/*|\
+                roles/router_network/files/iface_names|\
+                roles/router_network/tests/*|\
                 .github/openwrt-versions.json|\
                 .github/actions/openwrt-image/action.yml|\
                 .github/workflows/script-tests.yml)
@@ -514,6 +516,25 @@ jobs:
               busybox ash -n /opt/owrt-test/runtime-tests.sh
               busybox ash /opt/owrt-test/runtime-tests.sh \
                 /opt/owrt-test/runtime.sh
+            '
+
+      - name: Test MAC-based interface naming behavior
+        run: |
+          mkdir -p "$RUNNER_TEMP/iface-names-test"
+          cp roles/router_network/files/iface_names \
+            "$RUNNER_TEMP/iface-names-test/iface_names"
+          cp roles/router_network/tests/test_iface_names.sh \
+            "$RUNNER_TEMP/iface-names-test/test_iface_names.sh"
+          docker run --rm \
+            -v "$RUNNER_TEMP/iface-names-test:/opt/iface-names-test:ro" \
+            --entrypoint busybox \
+            "$OPENWRT_IMAGE" \
+            ash -c '
+              set -eu
+              busybox ash -n /opt/iface-names-test/iface_names
+              busybox ash -n /opt/iface-names-test/test_iface_names.sh
+              busybox ash /opt/iface-names-test/test_iface_names.sh \
+                /opt/iface-names-test/iface_names
             '
 
       - name: Test discovery failure handling

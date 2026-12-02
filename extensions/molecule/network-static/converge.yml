@@ -42,6 +42,11 @@
         name: router_network
       vars:
         router_network_interface_mode: static
+        router_network_interfaces_names:
+          - mac: "7c:5a:1c:6a:ff:74"
+            name: eth0
+          - mac: "7c:5a:1c:6a:ff:75"
+            name: eth1
         router_network_devices:
           - name: br-lan
             type: bridge
@@ -79,6 +84,86 @@
               - 192.0.2.53
             dhcp:
               enabled: true
+
+    - name: Verify MAC-based interface naming configuration and boot service
+      ansible.builtin.raw: |
+        set -e
+        printf '%s\\n' '--- UCI mapping ---'
+        uci show iface_names > /tmp/iface_names.uci
+        expected="iface_names.@port[0].mac='7c:5a:1c:6a:ff:74'"
+        grep -Fq "$expected" /tmp/iface_names.uci
+        grep -Fq "iface_names.@port[0].name='eth0'" /tmp/iface_names.uci
+        expected="iface_names.@port[1].mac='7c:5a:1c:6a:ff:75'"
+        grep -Fq "$expected" /tmp/iface_names.uci
+        grep -Fq "iface_names.@port[1].name='eth1'" /tmp/iface_names.uci
+        test -z "$(uci changes iface_names)"
+        printf '%s\\n' '--- init script ---'
+        test -x /etc/init.d/iface_names
+        printf '%s\\n' '--- boot link ---'
+        test -L /etc/rc.d/S15iface_names
+        printf '%s\\n' '--- sysupgrade preservation ---'
+        grep -Fq /etc/init.d/iface_names /etc/sysupgrade.conf
+        grep -Fq /etc/rc.d/S15iface_names /etc/sysupgrade.conf
+        echo verified
+      register: router_network_iface_names_state
+      changed_when: false
+
+    - name: Assert MAC-based interface naming is configured
+      ansible.builtin.assert:
+        that:
+          - "'verified' in router_network_iface_names_state.stdout"
+
+    - name: Copy MAC-based interface naming script for runtime tests
+      community.openwrt.copy:
+        src: ../../../roles/router_network/files/iface_names
+        dest: /tmp/iface_names
+        mode: '0755'
+
+    - name: Copy MAC-based interface naming test harness
+      community.openwrt.copy:
+        src: ../../../roles/router_network/tests/test_iface_names.sh
+        dest: /tmp/test_iface_names.sh
+        mode: '0755'
+
+    - name: Exercise MAC-based interface swaps and failure handling
+      ansible.builtin.raw: /bin/sh /tmp/test_iface_names.sh /tmp/iface_names
+      register: router_network_iface_names_runtime_test
+      changed_when: false
+
+    - name: Assert MAC-based interface runtime tests passed
+      ansible.builtin.assert:
+        that:
+          - >-
+            'All MAC-based interface naming tests passed.' in
+            router_network_iface_names_runtime_test.stdout
+
+    - name: Verify interface mappings reject trailing newlines
+      block:
+        - name: Apply an interface mapping with a trailing newline in its name
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_interface_mode: dhcp
+            router_network_interfaces_names:
+              - mac: "02:00:00:00:00:01"
+                name: "eth0\n"
+            router_network_devices: []
+            router_network_bridge_vlans: []
+            router_network_interfaces: {}
+
+        - name: Fail if a newline-terminated interface name is accepted
+          ansible.builtin.fail:
+            msg: A newline-terminated interface name was accepted.
+      rescue:
+        - name: Verify interface-name validation rejected the trailing newline
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Validate each physical interface name mapping'
+            fail_msg: >-
+              The newline-terminated name failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
 
     - name: Verify a bridge port cannot be PVID in multiple VLANs
       block:

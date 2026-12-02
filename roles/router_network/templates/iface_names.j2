@@ -1,0 +1,6 @@
+# Managed by Ansible (router_network). Do not edit manually.
+{% for port in router_network_interfaces_names %}
+config port
+        option mac '{{ port.mac | lower }}'
+        option name '{{ port.name }}'
+{% endfor %}

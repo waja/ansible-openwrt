@@ -58,6 +58,9 @@
        | flatten }}
   when: router_network_interface_mode == 'static'
 
+- name: Manage optional MAC-based physical interface naming
+  ansible.builtin.import_tasks: iface_names.yml
+
 - name: Initialize network interface operations
   ansible.builtin.set_fact:
     router_network_interface_operations: []
