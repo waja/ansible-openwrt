@@ -211,15 +211,15 @@ jobs:
           cp scripts/owrt-extra-runtime.sh "$RUNNER_TEMP/owrt-test/runtime.sh"
           cp scripts/tests/test-owrt-extra-runtime.sh \
             "$RUNNER_TEMP/owrt-test/runtime-tests.sh"
-          cp roles/router_storage/templates/mounts/verify_options.sh.j2 \\
+          cp roles/router_storage/templates/mounts/verify_options.sh.j2 \
             "$RUNNER_TEMP/owrt-test/mount-options.sh"
-          cp scripts/tests/test-router-storage-mount-options.sh \\
+          cp scripts/tests/test-router-storage-mount-options.sh \
             "$RUNNER_TEMP/owrt-test/mount-options-tests.sh"
           docker run --rm \
             -v "$RUNNER_TEMP/owrt-test:/opt/owrt-test:ro" \
             --entrypoint busybox \
             "$OPENWRT_IMAGE" \
-            ash -c '
+            ash -c "$(cat <<'OPENWRT_TEST'
               set -eux
 
               cp /opt/owrt-test/owrt-extra.sh /tmp/owrt-extra-test.sh
@@ -522,9 +522,10 @@ jobs:
               busybox ash /opt/owrt-test/runtime-tests.sh \
                 /opt/owrt-test/runtime.sh
               busybox ash -n /opt/owrt-test/mount-options.sh
-              busybox ash /opt/owrt-test/mount-options-tests.sh \\
+              busybox ash /opt/owrt-test/mount-options-tests.sh \
                 /opt/owrt-test/mount-options.sh
-            '
+          OPENWRT_TEST
+            )"
 
       - name: Test MAC-based interface naming behavior
         run: |
