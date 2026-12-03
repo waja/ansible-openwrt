@@ -2229,71 +2229,64 @@
 
     - name: Verify declarative inter-zone forwardings
       ansible.builtin.include_tasks: tasks/verify_firewall_forwardings.yml
-    - name: Create firewall sections for snapshot resolution coverage
-      community.openwrt.uci:
-        autocommit: true
-        operations:
-          - command: section
-            config: firewall
-            type: zone
-            name: snapzone
-            value:
-              name: snapzone
-              network:
-                - lan
-          - command: section
-            config: firewall
-            type: rule
-            name: snapshot_named_rule
-            value:
-              name: snapshot_named_rule
-              src: guest_test
-              target: ACCEPT
-          - command: add
-            config: firewall
-            type: zone
-          - command: set
-            key: firewall.@zone[-1].name
-            value: snapfb
-          - command: add
-            config: firewall
-            type: rule
-          - command: set
-            key: firewall.@rule[-1].name
-            value: snapshot_fallback_rule
-          - command: set
-            key: firewall.@rule[-1].src
-            value: guest_test
-          - command: set
-            key: firewall.@rule[-1].target
-            value: ACCEPT
-
-    - name: Read generated anonymous firewall section IDs
+    - name: Create an anonymous firewall zone for fallback coverage
       community.openwrt.command:
-        cmd: uci -X show firewall
-      register: router_firewall_snapshot_fallback_show
-      changed_when: false
+        cmd: uci add firewall zone
+      register: router_firewall_snapshot_fallback_zone
+      changed_when: true
+
+    - name: Configure the generated firewall zone name
+      community.openwrt.command:
+        cmd: uci set firewall.{{ section_id }}.name=snapfb
+      vars:
+        section_id: "{{ router_firewall_snapshot_fallback_zone.stdout }}"
+      changed_when: true
+
+    - name: Configure the generated firewall zone network
+      community.openwrt.command:
+        cmd: uci set firewall.{{ section_id }}.network=lan
+      vars:
+        section_id: "{{ router_firewall_snapshot_fallback_zone.stdout }}"
+      changed_when: true
+
+    - name: Create an anonymous firewall rule for fallback coverage
+      community.openwrt.command:
+        cmd: uci add firewall rule
+      register: router_firewall_snapshot_fallback_rule
+      changed_when: true
+
+    - name: Configure the generated firewall rule name
+      community.openwrt.command:
+        cmd: uci set firewall.{{ section_id }}.name=snapshot_fallback_rule
+      vars:
+        section_id: "{{ router_firewall_snapshot_fallback_rule.stdout }}"
+      changed_when: true
+
+    - name: Configure the generated firewall rule source
+      community.openwrt.command:
+        cmd: uci set firewall.{{ section_id }}.src=guest_test
+      vars:
+        section_id: "{{ router_firewall_snapshot_fallback_rule.stdout }}"
+      changed_when: true
+
+    - name: Configure the generated firewall rule target
+      community.openwrt.command:
+        cmd: uci set firewall.{{ section_id }}.target=ACCEPT
+      vars:
+        section_id: "{{ router_firewall_snapshot_fallback_rule.stdout }}"
+      changed_when: true
+
+    - name: Commit generated firewall fallback fixtures
+      community.openwrt.command:
+        cmd: uci commit firewall
+      changed_when: true
 
     - name: Store generated anonymous firewall section IDs
       ansible.builtin.set_fact:
         router_firewall_snapshot_fallback_zone_id: >-
-          {{
-            router_firewall_snapshot_fallback_show.stdout
-            | regex_findall(
-                '(?m)^firewall\\.(cfg[0-9a-fA-F]+)\\.name=.*'
-                ~ 'snapfb'
-              )
-            | first
-          }}
+          {{ router_firewall_snapshot_fallback_zone.stdout }}
         router_firewall_snapshot_fallback_rule_id: >-
-          {{
-            router_firewall_snapshot_fallback_show.stdout
-            | regex_findall(
-                '(?m)^firewall\\.(cfg[0-9a-fA-F]+)\\.name=.*'
-                ~ 'snapshot_fallback_rule'
-              )
-            | first
-          }}
+          {{ router_firewall_snapshot_fallback_rule.stdout }}
       changed_when: false
 
     - name: Verify generated firewall section IDs were discovered
