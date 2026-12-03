@@ -237,8 +237,8 @@
         {%- for item in router_firewall_rules | dict2items -%}
         {%- set matches = router_firewall_uci_show.result
           | regex_findall(
-              '(?m)^firewall\\.' ~ (item.key | regex_escape)
-              ~ '=(\\S+)$'
+              '(?m)^firewall\.' ~ (item.key | regex_escape)
+              ~ '=(\S+)$'
             ) -%}
         {%- set ns.results = ns.results + [{
           'item': item,
