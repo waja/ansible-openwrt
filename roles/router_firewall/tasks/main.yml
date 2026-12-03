@@ -283,7 +283,458 @@
         {%- set ns = namespace(results=[]) -%}
         {%- for item in router_firewall_zones | dict2items -%}
         {%- set matches = router_firewall_uci_show.result
-          | regex_findall('(?m)^firewall\\.' ~ item.key ~ '=(\\S+)$') -%}
+          | regex_findall('(?m)^firewall\\.' ~ (item.key | regex_escape) ~ '=(\\S+) -%}
+        {%- set ns.results = ns.results + [{
+          'item': item,
+          'result': matches[0] | default('')
+        }] -%}
+        {%- endfor -%}
+        {{ ns.results }}
+  changed_when: false
+
+- name: Check generated firewall zone sections missing from the snapshot
+  community.openwrt.uci:
+    command: get
+    key: "firewall.{{ item.key }}"
+  loop: >-
+    {{
+      router_firewall_named_zones.results
+      | selectattr('result', 'equalto', '')
+      | map(attribute='item')
+      | selectattr('key', 'match', '^cfg[0-9a-f]+')
+      | list
+    }}
+  loop_control:
+    label: "{{ item.key }}"
+  register: router_firewall_generated_zone_lookups
+  changed_when: false
+  failed_when: false
+
+- name: Restore generated firewall zone section types
+  ansible.builtin.set_fact:
+    router_firewall_named_zones:
+      results: >-
+        {%- set ns = namespace(results=[]) -%}
+        {%- for result in router_firewall_named_zones.results -%}
+        {%- set fallback = (
+          router_firewall_generated_zone_lookups.results
+          | selectattr('item.key', 'equalto', result.item.key)
+          | map(attribute='result')
+          | first
+          | default('')
+        ) -%}
+        {%- set ns.results = ns.results + [
+          result | combine({
+            'result': result.result if result.result != '' else fallback
+          })
+        ] -%}
+        {%- endfor -%}
+        {{ ns.results }}
+  changed_when: false
+
+- name: Validate existing named firewall sections
+  ansible.builtin.assert:
+    that:
+      - item.result | default('') in ['', 'zone']
+    fail_msg: >-
+      UCI section '{{ item.item.key }}' exists but is not a firewall zone.
+      Choose another section ID or resolve the conflicting section.
+  loop: "{{ router_firewall_named_zones.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.key }}"
+
+- name: Reject zones already assigned to a different named section
+  ansible.builtin.assert:
+    that:
+      - >-
+        item.1.result != '' or
+        (
+          router_firewall_uci_show.result
+          | regex_findall(
+              "(?ms)^firewall\\.([A-Za-z0-9_]+)=zone\\n.*?"
+              ~ "^firewall\\.\\1\\.name='"
+              ~ (item.0.value.name | default(item.0.key))
+              ~ "'$"
+            )
+          | reject('equalto', item.0.key)
+          | list
+          | length == 0
+        )
+    fail_msg: >-
+      Firewall zone '{{ item.0.value.name | default(item.0.key) }}' already
+      exists under a different named UCI section ID. Use its existing section
+      ID rather than creating a duplicate.
+  loop: >-
+    {{
+      router_firewall_zones
+      | dict2items
+      | zip(router_firewall_named_zones.results)
+      | list
+    }}
+  loop_control:
+    label: "{{ item.0.key }}"
+
+- name: Find firewall zones with matching names
+  community.openwrt.uci:
+    command: find_all
+    config: firewall
+    type: zone
+    option: name
+    find: "{{ item.value.name | default(item.key) }}"
+  loop: "{{ router_firewall_zones | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  register: router_firewall_matching_zones
+  changed_when: false
+
+- name: Reject ambiguous anonymous firewall zone matches
+  ansible.builtin.assert:
+    that:
+      - >-
+        item.1.result != '' or
+        (item.2.result_list | default([]) | length <= 1)
+    fail_msg: >-
+      More than one firewall zone matches the name
+      '{{ item.0.value.name | default(item.0.key) }}'. Refusing to adopt an
+      ambiguous anonymous zone; resolve the duplicate sections first.
+  loop: >-
+    {{
+      router_firewall_zones
+      | dict2items
+      | zip(router_firewall_named_zones.results)
+      | zip(router_firewall_matching_zones.results)
+      | map('flatten')
+      | list
+    }}
+  loop_control:
+    label: "{{ item.0.key }}"
+
+- name: Initialize firewall zone reference queries
+  ansible.builtin.set_fact:
+    router_firewall_zone_reference_queries: []
+  changed_when: false
+
+- name: Build reference queries for zones being removed
+  ansible.builtin.set_fact:
+    router_firewall_zone_reference_queries: >-
+      {{
+        router_firewall_zone_reference_queries + [{
+          'zone_name': item.1.0.value.name | default(item.1.0.key),
+          'type': item.0.0,
+          'option': item.0.1
+        }]
+      }}
+  loop: >-
+    {{
+      [
+        ['rule', 'src'], ['rule', 'dest'],
+        ['redirect', 'src'], ['redirect', 'dest'],
+        ['redirect', 'reflection_zone'],
+        ['forwarding', 'src'], ['forwarding', 'dest']
+      ]
+      | product(
+          router_firewall_zones
+          | dict2items
+          | zip(router_firewall_named_zones.results)
+          | zip(router_firewall_matching_zones.results)
+          | map('flatten')
+          | list
+        )
+      | list
+    }}
+  loop_control:
+    label: >-
+      {{ item.1.0.key }}:{{ item.0.0 }}.{{ item.0.1 }}
+  when:
+    - item.1.0.value.state | default('present') == 'absent'
+    - item.1.1.result == 'zone' or
+      (item.1.2.result_list | default([]) | length == 1)
+  changed_when: false
+
+- name: Find firewall objects referencing zones being removed
+  community.openwrt.uci:
+    command: find_all
+    config: firewall
+    type: "{{ item.type }}"
+    option: "{{ item.option }}"
+    find: "{{ item.zone_name }}"
+  loop: "{{ router_firewall_zone_reference_queries }}"
+  loop_control:
+    label: "{{ item.zone_name }} <- {{ item.type }}.{{ item.option }}"
+  register: router_firewall_zone_references
+  changed_when: false
+
+- name: Reject removal of referenced firewall zones
+  ansible.builtin.assert:
+    that:
+      - item.1.result_list | default([]) | length == 0
+      - >-
+        item.0.option != 'reflection_zone' or
+        (
+          router_firewall_uci_show.result
+          | regex_findall(
+              "(?m)^firewall\\..*\\.reflection_zone=.*'"
+              ~ (item.0.zone_name | regex_escape)
+              ~ "'( |$)"
+            )
+          | length == 0
+        )
+    fail_msg: >-
+      Cannot remove firewall zone '{{ item.0.zone_name }}': it is still
+      referenced by {{ item.0.type }} section(s) through option
+      '{{ item.0.option }}'. Remove or update those references first.
+  loop: >-
+    {{
+      router_firewall_zone_reference_queries
+      | zip(router_firewall_zone_references.results | default([]))
+      | list
+    }}
+  loop_control:
+    label: "{{ item.0.zone_name }}:{{ item.0.type }}.{{ item.0.option }}"
+
+- name: Check the existing optional Dropbear WAN firewall rule
+  community.openwrt.uci:
+    command: get
+    key: firewall.ansible_router_firewall_dropbear_extra_wan
+  register: router_firewall_dropbear_rule
+  changed_when: false
+  failed_when: false
+
+- name: Validate the existing optional Dropbear WAN section
+  ansible.builtin.assert:
+    that:
+      - >-
+        router_firewall_dropbear_rule.result | default('')
+        in ['', 'rule']
+    fail_msg: >-
+      UCI section ansible_router_firewall_dropbear_extra_wan exists but is
+      not a firewall rule. Resolve the conflicting section before retrying.
+
+- name: Initialize firewall UCI operations
+  ansible.builtin.set_fact:
+    router_firewall_operations: []
+  changed_when: false
+
+- name: Add operations for declarative firewall zones
+  ansible.builtin.set_fact:
+    router_firewall_operations: >-
+      {{
+        router_firewall_operations + (
+          [{
+            'command': 'absent',
+            'key': 'firewall.' ~ item.0.key
+          }]
+          if item.0.value.state | default('present') == 'absent' and
+             item.1.result == 'zone'
+          else (
+            [{
+              'command': 'absent',
+              'config': 'firewall',
+              'type': 'zone',
+              'find': {
+                'name': item.0.value.name | default(item.0.key)
+              }
+            }]
+            if item.0.value.state | default('present') == 'absent' and
+               item.1.result == '' and
+               (item.2.result_list | default([]) | length == 1)
+            else (
+              [{
+                'command': 'section',
+                'config': 'firewall',
+                'type': 'zone',
+                'name': item.0.key,
+                'value': (
+                  item.0.value
+                  | dict2items
+                  | rejectattr('key', 'equalto', 'state')
+                  | rejectattr('value', 'none')
+                  | items2dict
+                  | combine({
+                      'name': item.0.value.name | default(item.0.key)
+                    })
+                )
+              } | combine(
+                (
+                  {
+                    'find': {
+                      'name': item.0.value.name | default(item.0.key)
+                    }
+                  }
+                  if item.1.result == '' and
+                     (item.2.result_list | default([]) | length == 1)
+                  else {}
+                )
+              )]
+              if item.0.value.state | default('present') != 'absent'
+              else []
+            )
+          )
+        )
+      }}
+  loop: >-
+    {{
+      router_firewall_zones
+      | dict2items
+      | zip(router_firewall_named_zones.results)
+      | zip(router_firewall_matching_zones.results)
+      | map('flatten')
+      | list
+    }}
+  loop_control:
+    label: "{{ item.0.key }}"
+  changed_when: false
+
+- name: Add operations to remove explicitly null firewall zone options
+  ansible.builtin.include_tasks: add_null_option_operations.yml
+  loop: "{{ router_firewall_zones | dict2items }}"
+  loop_control:
+    loop_var: router_firewall_zone
+    index_var: router_firewall_zone_index
+    label: "{{ router_firewall_zone.key }}"
+
+- name: Read current names of declared firewall zones
+  community.openwrt.uci:
+    command: get
+    key: "firewall.{{ item.key }}.name"
+  loop: "{{ router_firewall_zones | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  register: router_firewall_current_zone_names
+  changed_when: false
+  failed_when: false
+
+- name: Initialize firewall zone names being renamed
+  ansible.builtin.set_fact:
+    router_firewall_zone_names_to_rename: []
+  changed_when: false
+
+- name: Collect old names of renamed firewall zones
+  ansible.builtin.set_fact:
+    router_firewall_zone_names_to_rename: >-
+      {{
+        router_firewall_zone_names_to_rename + [item.1.result]
+      }}
+  loop: >-
+    {{
+      router_firewall_zones | dict2items
+      | zip(router_firewall_current_zone_names.results)
+      | list
+    }}
+  loop_control:
+    label: "{{ item.0.key }}"
+  when:
+    - item.0.value.state | default('present') == 'present'
+    - item.1.result | default('') | length > 0
+    - item.1.result != (item.0.value.name | default(item.0.key))
+  changed_when: false
+
+- name: Add declarative firewall rule operations
+  ansible.builtin.include_tasks: manage_rules.yml
+
+- name: Add declarative firewall redirect operations
+  ansible.builtin.include_tasks: manage_redirects.yml
+
+- name: Add declarative inter-zone forwarding operations
+  ansible.builtin.include_tasks: manage_forwardings.yml
+
+- name: Add optional additional Dropbear WAN firewall rule
+  ansible.builtin.set_fact:
+    router_firewall_operations: >-
+      {{
+        router_firewall_operations + [{
+          'command': 'section',
+          'config': 'firewall',
+          'type': 'rule',
+          'name': 'ansible_router_firewall_dropbear_extra_wan',
+          'replace': true,
+          'value': {
+            'name': 'Ansible managed Dropbear extra ports WAN',
+            'src': router_firewall_dropbear_wan_zone,
+            'proto': 'tcp',
+            'dest_port': router_firewall_dropbear_extra_ports
+                          | map('string') | join(' '),
+            'target': 'ACCEPT'
+          }
+        }]
+      }}
+  when:
+    - router_firewall_dropbear_wan_zone | length > 0
+    - router_firewall_dropbear_extra_ports | length > 0
+  changed_when: false
+
+- name: Add operation to remove optional additional Dropbear WAN rule
+  ansible.builtin.set_fact:
+    router_firewall_operations: >-
+      {{
+        router_firewall_operations + [{
+          'command': 'absent',
+          'key': 'firewall.ansible_router_firewall_dropbear_extra_wan'
+        }]
+      }}
+  when:
+    - >-
+      router_firewall_dropbear_wan_zone | length == 0 or
+      router_firewall_dropbear_extra_ports | length == 0
+    - router_firewall_dropbear_rule.result | default('') == 'rule'
+  changed_when: false
+
+- name: Add operations for explicitly supplied global firewall defaults
+  ansible.builtin.set_fact:
+    router_firewall_operations: >-
+      {{
+        router_firewall_operations + (
+          [{
+            'command': 'absent',
+            'key': 'firewall.@defaults[0].' ~ item
+          }]
+          if vars['router_firewall_default_' ~ item] is none
+          else [{
+            'command': 'set',
+            'key': 'firewall.@defaults[0].' ~ item,
+            'value': (
+              '1' if vars['router_firewall_default_' ~ item]
+              else '0'
+            ) if item in [
+              'synflood_protect', 'drop_invalid',
+              'flow_offloading', 'flow_offloading_hw'
+            ] else vars['router_firewall_default_' ~ item]
+          }]
+        )
+      }}
+  loop: "{{ router_firewall_supported_default_options }}"
+  loop_control:
+    label: "{{ item }}"
+  when: ("router_firewall_default_" ~ item) in vars
+  changed_when: false
+
+- name: Revalidate firewall section types before applying changes
+  ansible.builtin.include_tasks: revalidate_section_types.yml
+
+- name: Apply firewall configuration in one UCI transaction
+  when: router_firewall_operations | length > 0
+  block:
+    - name: Apply staged firewall configuration and commit once
+      community.openwrt.uci:
+        autocommit: true
+        operations: "{{ router_firewall_operations }}"
+      register: router_firewall_apply_result
+      notify: Reload firewall
+  rescue:
+    - name: Discard uncommitted firewall UCI changes after an error
+      community.openwrt.uci:
+        command: revert
+        config: firewall
+      failed_when: false
+
+    - name: Report firewall configuration failure
+      ansible.builtin.fail:
+        msg: >-
+          Applying the firewall configuration failed. Uncommitted UCI changes
+          were reverted; inspect the preceding UCI error before retrying.
+- name: Flush firewall reload handler after applying configuration
+  ansible.builtin.meta: flush_handlers
+) -%}
         {%- set ns.results = ns.results + [{
           'item': item,
           'result': matches[0] | default('')
