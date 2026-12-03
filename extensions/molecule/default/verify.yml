@@ -2279,14 +2279,14 @@
         router_firewall_snapshot_fallback_zone_id: >-
           {{
             router_firewall_snapshot_fallback_show.stdout
-            | regex_findall("(?m)^firewall\\.(cfg[0-9a-f]+)\\.name='snapfb'$")
+            | regex_findall("(?m)^firewall\\.(cfg[0-9a-fA-F]+)\\.name=.*snapfb")
             | first
           }}
         router_firewall_snapshot_fallback_rule_id: >-
           {{
             router_firewall_snapshot_fallback_show.stdout
             | regex_findall(
-                "(?m)^firewall\\.(cfg[0-9a-f]+)\\.name='snapshot_fallback_rule'$"
+                "(?m)^firewall\\.(cfg[0-9a-fA-F]+)\\.name=.*snapshot_fallback_rule"
               )
             | first
           }}
