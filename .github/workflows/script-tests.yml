@@ -524,7 +524,7 @@ jobs:
               busybox ash -n /opt/owrt-test/mount-options.sh
               busybox ash /opt/owrt-test/mount-options-tests.sh \
                 /opt/owrt-test/mount-options.sh
-            OPENWRT_TEST
+          OPENWRT_TEST
             )"
 
       - name: Test MAC-based interface naming behavior
