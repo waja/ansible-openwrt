@@ -2443,13 +2443,13 @@
               'firewall\\.' ~ router_firewall_snapshot_fallback_rule_id ~ '='
             )
           - >-
-            "option name 'snapzone'"
+            "config zone 'snapzone'"
             not in (router_firewall_snapshot_persisted.content | b64decode)
           - >-
             "option name 'snapfb'"
             not in (router_firewall_snapshot_persisted.content | b64decode)
           - >-
-            "option name 'snapshot_named_rule'"
+            "config rule 'snapshot_named_rule'"
             not in (router_firewall_snapshot_persisted.content | b64decode)
           - >-
             "option name 'snapshot_fallback_rule'"
