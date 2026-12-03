@@ -2230,12 +2230,15 @@
     - name: Verify declarative inter-zone forwardings
       ansible.builtin.include_tasks: tasks/verify_firewall_forwardings.yml
     - name: Create named firewall sections for snapshot coverage
-      community.openwrt.command:
-        cmd: >-
-          uci set firewall.snapzone=zone
-          && uci set firewall.snapshot_named_rule=rule
-          && uci commit firewall
-      changed_when: true
+      community.openwrt.uci:
+        autocommit: true
+        operations:
+          - command: set
+            key: firewall.snapzone
+            value: zone
+          - command: set
+            key: firewall.snapshot_named_rule
+            value: rule
 
     - name: Create an anonymous firewall zone for fallback coverage
       community.openwrt.command:
