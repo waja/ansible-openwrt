@@ -2434,13 +2434,11 @@
             is not search('firewall\\.snapshot_named_rule=')
           - >-
             router_firewall_snapshot_after.result
-            is not search(
-              'firewall\\.' ~ router_firewall_snapshot_fallback_zone_id ~ '='
-            )
+            is not search("firewall\\\\.@zone\\\\[[0-9]+\\\\]\\\\.name='snapfb'")
           - >-
             router_firewall_snapshot_after.result
             is not search(
-              'firewall\\.' ~ router_firewall_snapshot_fallback_rule_id ~ '='
+              "firewall\\\\.@rule\\\\[[0-9]+\\\\]\\\\.name='snapshot_fallback_rule'"
             )
           - >-
             "config zone 'snapzone'"
