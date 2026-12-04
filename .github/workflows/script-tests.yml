@@ -304,7 +304,7 @@ jobs:
               monkey_count=3
               secretary_name=alice
               passenger_count=2
-              EOF_SENSITIVE
+          EOF_SENSITIVE
               cp /tmp/sensitive-text.txt /tmp/sensitive-text.original
               busybox ash /tmp/owrt-extra-test.sh --redact-text \
                 /tmp/sensitive-text.txt > /tmp/sensitive-text.redacted
@@ -341,7 +341,7 @@ jobs:
               readonly TOKEN=shell-token-secret
               local client_secret=shell-client-secret
               {"hostname": "router-name", "keyboard_layout": "us"}
-              EOF_JSON_SHELL
+          EOF_JSON_SHELL
               cp /tmp/json-shell-secrets.txt /tmp/json-shell-secrets.original
               busybox ash /tmp/owrt-extra-test.sh --redact-text \
                 /tmp/json-shell-secrets.txt > /tmp/json-shell-secrets.redacted
