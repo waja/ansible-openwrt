@@ -45,7 +45,12 @@ cat > "$BIN/stat" <<'EOF'
 format=$2
 path=$3
 case "$format:$path" in
- '%u %a':.)\n  case "$PWD" in\n   */untrusted-parent) printf '%s 777\n' "$(id -u)" ;;\n   *) printf '%s 700\n' "$(id -u)" ;;\n  esac\n  ;;
+ '%u %a':.)
+  case "$PWD" in
+   */untrusted-parent) printf '%s 777\n' "$(id -u)" ;;
+   *) printf '%s 700\n' "$(id -u)" ;;
+  esac
+  ;;
  '%a':*/status.txt|'%a':*.txt) echo 600 ;;
  '%a':*) echo 700 ;;
  *) exit 2 ;;
