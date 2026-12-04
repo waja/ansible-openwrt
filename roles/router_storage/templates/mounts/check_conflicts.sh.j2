@@ -1,9 +1,9 @@
 set -eu
 lower() { printf '%s\n' "$1" | tr 'A-Z' 'a-z'; }
-name='router_storage_{{ storage_mount_name }}'
-uuid="$(lower '{{ storage_mount_uuid }}')"
-target='{{ storage_mount_target }}'
-probe_output='{{ storage_mount_probe_output }}'
+name='router_storage_{{ router_storage_mount_name }}'
+uuid="$(lower '{{ router_storage_mount_uuid }}')"
+target='{{ router_storage_mount_target }}'
+probe_output='{{ router_storage_mount_probe_output }}'
 device="$(printf '%s\n' "$probe_output" | sed -n 's/^device=//p')"
 block_info="$(block info)"
 block_line="$(printf '%s\n' "$block_info" | awk -v uuid="$uuid" '
