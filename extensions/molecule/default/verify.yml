@@ -2284,15 +2284,23 @@
     - name: Verify generated firewall fallback fixtures are unique
       ansible.builtin.assert:
         that:
-          - router_firewall_snapshot_fallback_matches.results[0].result_list | length == 1
-          - router_firewall_snapshot_fallback_matches.results[1].result_list | length == 1
+          - >-
+            router_firewall_snapshot_fallback_matches.results[0].result_list
+            | length == 1
+          - >-
+            router_firewall_snapshot_fallback_matches.results[1].result_list
+            | length == 1
 
     - name: Store generated anonymous firewall section IDs
       ansible.builtin.set_fact:
         router_firewall_snapshot_fallback_zone_id: >-
-          {{ router_firewall_snapshot_fallback_matches.results[0].result_list[0] }}
+          {{
+            router_firewall_snapshot_fallback_matches.results[0].result_list[0]
+          }}
         router_firewall_snapshot_fallback_rule_id: >-
-          {{ router_firewall_snapshot_fallback_matches.results[1].result_list[0] }}
+          {{
+            router_firewall_snapshot_fallback_matches.results[1].result_list[0]
+          }}
       changed_when: false
 
     - name: Verify generated firewall section IDs were discovered
