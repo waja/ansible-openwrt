@@ -304,7 +304,7 @@
       router_firewall_named_zones.results
       | selectattr('result', 'equalto', '')
       | map(attribute='item')
-      | selectattr('key', 'match', '^cfg[0-9a-f]+      | list
+      | selectattr('key', 'match', '^cfg[0-9a-f]+$')
     }}
   loop_control:
     label: "{{ item.key }}"
