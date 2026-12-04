@@ -57,6 +57,8 @@ case "$format:$path" in
 esac
 EOF
 chmod 700 "$BIN/stat"
+PATH="$BIN:/usr/bin:/bin"
+export PATH
 mkdir -m 700 "$TMP/untrusted-parent"
 chmod 777 "$TMP/untrusted-parent"
 if PATH="$BIN:/usr/bin:/bin" sh "$HELPER" \
