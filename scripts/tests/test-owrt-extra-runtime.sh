@@ -105,6 +105,7 @@ for tool in id mkdir chmod; do
  tool_path=$(command -v "$tool") || fail "missing test prerequisite: $tool"
  ln -s "$tool_path" "$TMP/missing-bin/$tool"
 done
+ln -s "$BIN/stat" "$TMP/missing-bin/stat"
 PATH="$TMP/missing-bin" /bin/sh "$HELPER" "$TMP/missing"
 for name in fw4-ruleset nft-ruleset netifd-interfaces loaded-modules; do
  grep -Fx "$name	unavailable	-" "$TMP/missing/status.txt" \
