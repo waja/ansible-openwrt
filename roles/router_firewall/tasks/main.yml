@@ -285,7 +285,8 @@
         {%- set matches = router_firewall_uci_show.result
           | regex_findall(
               '(?m)^firewall\\.' ~ (item.key | regex_escape)
-              ~ '=(\\S+)
+              ~ '=(\\S+)'
+            )
         {%- set ns.results = ns.results + [{
           'item': item,
           'result': matches[0] | default('')
