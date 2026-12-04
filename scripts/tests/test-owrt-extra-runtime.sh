@@ -37,6 +37,8 @@ cat > "$BIN/lsmod" <<'EOF'
 echo "fixture_module 123 0"
 EOF
 chmod 700 "$BIN/"*
+# OpenWrt ships the BusyBox stat applet without necessarily installing its symlink.
+ln -s "$(command -v busybox)" "$BIN/stat"
 mkdir -m 700 "$TMP/untrusted-parent"
 chmod 777 "$TMP/untrusted-parent"
 if PATH="$BIN:/usr/bin:/bin" sh "$HELPER" \
@@ -79,10 +81,11 @@ grep -F "stat is required to inspect the output parent." \
  fail "missing stat error not reported"
 mkdir -m 700 "$TMP/missing-bin"
 cp "$BIN/ip" "$TMP/missing-bin/ip"
-for tool in stat id mkdir chmod; do
+for tool in id mkdir chmod; do
  tool_path=$(command -v "$tool") || fail "missing test prerequisite: $tool"
  ln -s "$tool_path" "$TMP/missing-bin/$tool"
 done
+ln -s "$(command -v busybox)" "$TMP/missing-bin/stat"
 PATH="$TMP/missing-bin" /bin/sh "$HELPER" "$TMP/missing"
 for name in fw4-ruleset nft-ruleset netifd-interfaces loaded-modules; do
  grep -Fx "$name	unavailable	-" "$TMP/missing/status.txt" \
