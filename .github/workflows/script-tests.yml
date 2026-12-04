@@ -360,7 +360,7 @@ jobs:
 
               # Sensitive file classification is path-based; public keys and
               # ordinary public certificates are not treated as private keys.
-              if ! busybox ash /tmp/owrt-extra-test.sh \
+              if busybox ash /tmp/owrt-extra-test.sh \
                 --is-sensitive-path \
                 etc/passwd; then
                 :
@@ -368,7 +368,7 @@ jobs:
                 echo "Sensitive path not classified: etc/passwd" >&2
                 exit 1
               fi
-              if ! busybox ash /tmp/owrt-extra-test.sh \
+              if busybox ash /tmp/owrt-extra-test.sh \
                 --is-sensitive-path \
                 etc/shadow; then
                 :
@@ -376,7 +376,7 @@ jobs:
                 echo "Sensitive path not classified: etc/shadow" >&2
                 exit 1
               fi
-              if ! busybox ash /tmp/owrt-extra-test.sh \
+              if busybox ash /tmp/owrt-extra-test.sh \
                 --is-sensitive-path \
                 etc/dropbear/dropbear_ed25519_host_key; then
                 :
@@ -385,7 +385,7 @@ jobs:
                   "etc/dropbear/dropbear_ed25519_host_key" >&2
                 exit 1
               fi
-              if ! busybox ash /tmp/owrt-extra-test.sh \
+              if busybox ash /tmp/owrt-extra-test.sh \
                 --is-sensitive-path \
                 etc/ssh/ssh_host_ed25519_key; then
                 :
@@ -394,7 +394,7 @@ jobs:
                   "etc/ssh/ssh_host_ed25519_key" >&2
                 exit 1
               fi
-              if ! busybox ash /tmp/owrt-extra-test.sh \
+              if busybox ash /tmp/owrt-extra-test.sh \
                 --is-sensitive-path \
                 etc/uhttpd.key; then
                 :
@@ -402,7 +402,7 @@ jobs:
                 echo "Sensitive path not classified: etc/uhttpd.key" >&2
                 exit 1
               fi
-              if ! busybox ash /tmp/owrt-extra-test.sh \
+              if busybox ash /tmp/owrt-extra-test.sh \
                 --is-sensitive-path \
                 etc/ssl/private/server.key; then
                 :
@@ -411,7 +411,7 @@ jobs:
                   "etc/ssl/private/server.key" >&2
                 exit 1
               fi
-              if ! busybox ash /tmp/owrt-extra-test.sh \
+              if busybox ash /tmp/owrt-extra-test.sh \
                 --is-sensitive-path \
                 etc/wireguard/wg0.conf; then
                 :
@@ -419,7 +419,7 @@ jobs:
                 echo "Sensitive path not classified: etc/wireguard/wg0.conf" >&2
                 exit 1
               fi
-              if ! busybox ash /tmp/owrt-extra-test.sh \
+              if busybox ash /tmp/owrt-extra-test.sh \
                 --is-sensitive-path \
                 etc/openvpn/client.key; then
                 :
@@ -427,7 +427,7 @@ jobs:
                 echo "Sensitive path not classified: etc/openvpn/client.key" >&2
                 exit 1
               fi
-              if ! busybox ash /tmp/owrt-extra-test.sh \
+              if busybox ash /tmp/owrt-extra-test.sh \
                 --is-sensitive-path \
                 etc/ipsec.secrets; then
                 :
@@ -435,7 +435,7 @@ jobs:
                 echo "Sensitive path not classified: etc/ipsec.secrets" >&2
                 exit 1
               fi
-              if ! busybox ash /tmp/owrt-extra-test.sh \
+              if busybox ash /tmp/owrt-extra-test.sh \
                 --is-sensitive-path \
                 etc/swanctl/private/key.pem; then
                 :
@@ -444,7 +444,7 @@ jobs:
                   "etc/swanctl/private/key.pem" >&2
                 exit 1
               fi
-              if ! busybox ash /tmp/owrt-extra-test.sh \
+              if busybox ash /tmp/owrt-extra-test.sh \
                 --is-sensitive-path \
                 root/.ssh/id_ed25519; then
                 :
