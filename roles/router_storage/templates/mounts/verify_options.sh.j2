@@ -1,10 +1,9 @@
 # Compare requested mount options with the effective /proc/mounts options.
-verify_mount_options() {
-  local filesystem="$1"
-  local requested_options="$2"
-  local effective_options="$3"
-  local target="$4"
-  local option inverse old_ifs
+verify_mount_options() (
+  filesystem="$1"
+  requested_options="$2"
+  effective_options="$3"
+  target="$4"
 
   has_mount_option_key() {
     case ",$effective_options," in
@@ -20,19 +19,16 @@ verify_mount_options() {
     esac
   }
 
-  old_ifs="$IFS"
   IFS=,
   for option in $requested_options; do
     case "$option" in
       auto|nouser)
-        IFS="$old_ifs"
         echo "Mount option $option is not supported by OpenWrt fstab" >&2
-        return 1
+        exit 1
         ;;
       defaults)
-        IFS="$old_ifs"
         echo "Mount option defaults must not be specified explicitly" >&2
-        return 1
+        exit 1
         ;;
       # ext4's default commit interval is five seconds. The kernel omits
       # this default from /proc/mounts when it is not explicitly set.
@@ -41,43 +37,55 @@ verify_mount_options() {
           ! has_mount_option_key commit; then
           continue
         fi
-        if ! has_mount_option "$option"; then
-          IFS="$old_ifs"
-          echo "Mount option $option is not active for $target;" \
-            "remount the filesystem manually to apply changed options" >&2
-          return 1
+        ;;
+      # strictatime is the effective behavior when neither relatime nor
+      # noatime is active; the kernel need not list strictatime explicitly.
+      strictatime)
+        if ! has_mount_option relatime &&
+          ! has_mount_option noatime; then
+          continue
         fi
-        continue
+        ;;
+      # vfat reports umask through its equivalent fmask and dmask values.
+      umask=*)
+        requested_mask="${option#umask=}"
+        if [ "$filesystem" = vfat ] &&
+          has_mount_option "fmask=$requested_mask" &&
+          has_mount_option "dmask=$requested_mask"; then
+          continue
+        fi
         ;;
       ro|sync|noatime|nodiratime|nodev|noexec|nosuid)
-        if ! has_mount_option "$option"; then
-          IFS="$old_ifs"
-          echo "Mount option $option is not active for $target;" \
-            "remount the filesystem manually to apply changed options" >&2
-          return 1
+        if has_mount_option "$option"; then
+          continue
         fi
-        continue
         ;;
       rw) inverse=ro ;;
       async) inverse=sync ;;
       atime) inverse=noatime ;;
-      diratime) inverse=nodiratime ;;
+      diratime)
+        if has_mount_option noatime || has_mount_option nodiratime; then
+          echo "Mount option $option is not active for $target;" \
+            "remount the filesystem manually to apply changed options" >&2
+          exit 1
+        fi
+        continue
+        ;;
       dev) inverse=nodev ;;
       exec) inverse=noexec ;;
       suid) inverse=nosuid ;;
       *) inverse="" ;;
     esac
-    if [ -n "$inverse" ] && has_mount_option "$inverse"; then
-      IFS="$old_ifs"
+
+    if [ -n "${inverse:-}" ] && has_mount_option "$inverse"; then
       echo "Mount option $option is not active for $target;" \
-            "remount the filesystem manually to apply changed options" >&2
-      return 1
-    elif [ -z "$inverse" ] && ! has_mount_option "$option"; then
-      IFS="$old_ifs"
+        "remount the filesystem manually to apply changed options" >&2
+      exit 1
+    elif [ -z "${inverse:-}" ] && ! has_mount_option "$option"; then
       echo "Mount option $option is not active for $target;" \
-            "remount the filesystem manually to apply changed options" >&2
-      return 1
+        "remount the filesystem manually to apply changed options" >&2
+      exit 1
     fi
+    inverse=""
   done
-  IFS="$old_ifs"
-}
+)
