@@ -1,11 +1,11 @@
 set -eu
-uuid="$(printf '%s' '{{ storage_mount_uuid }}' | tr 'A-Z' 'a-z')"
-target='{{ storage_mount_target }}'
-expected_fstype="{{ storage_mount_fstype }}"
+uuid="$(printf '%s' '{{ router_storage_mount_uuid }}' | tr 'A-Z' 'a-z')"
+target='{{ router_storage_mount_target }}'
+expected_fstype="{{ router_storage_mount_fstype }}"
 device_identity() {
   stat -c '%t:%T' "$1" 2>/dev/null
 }
-probe_output='{{ storage_mount_probe_output }}'
+probe_output='{{ router_storage_mount_probe_output }}'
 device="$(printf '%s\n' "$probe_output" | sed -n 's/^device=//p')"
 block_info="$(block info)"
 resolved="$(printf '%s\n' "$block_info" | awk -v uuid="$uuid" '
