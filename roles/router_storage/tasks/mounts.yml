@@ -31,12 +31,12 @@
       - item.packages | default([]) is not string
     fail_msg: >-
       Invalid router_storage_mounts entry. Names must contain only letters,
-      digits, and underscores; UUIDs must be canonical or XXXX-XXXX for vfat
-      and exfat; targets must be safe absolute paths outside protected system
-      directories; filesystem types and options may contain only letters,
-      digits, underscores, commas, equals signs, colons, and hyphens. The
-      options 'defaults', 'auto', and 'nouser' are not allowed, and packages
-      must be a list of package names.
+      digits, and underscores. UUIDs must be canonical, or XXXX-XXXX for vfat
+      and exfat. Targets must be safe absolute paths outside protected system
+      directories. Filesystem types and options may contain only letters,
+      digits, underscores, commas, equals signs, colons, and hyphens.
+      The options 'defaults', 'auto', and 'nouser' are not allowed.
+      Packages must be a list of package names.
   loop: "{{ router_storage_mounts }}"
   loop_control:
     label: "{{ item.name | default('unnamed') }}"
@@ -45,7 +45,8 @@
   ansible.builtin.assert:
     that:
       - >-
-        (router_storage_mounts | map(attribute='name') | list | unique(case_sensitive=true) | length)
+        (router_storage_mounts | map(attribute='name') | list
+        | unique(case_sensitive=true) | length)
         == (router_storage_mounts | length)
       - >-
         (router_storage_mounts | map(attribute='uuid') | map('lower')
@@ -53,7 +54,8 @@
         == (router_storage_mounts | length)
       - >-
         (router_storage_mounts | map(attribute='target', default='/opt')
-        | list | unique(case_sensitive=true) | length) == (router_storage_mounts | length)
+        | list | unique(case_sensitive=true) | length)
+        == (router_storage_mounts | length)
     fail_msg: >-
       External storage mount names, UUIDs, and targets must each be unique.
 
