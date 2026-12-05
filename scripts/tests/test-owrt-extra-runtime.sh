@@ -37,6 +37,26 @@ cat > "$BIN/lsmod" <<'EOF'
 echo "fixture_module 123 0"
 EOF
 chmod 700 "$BIN/"*
+# OpenWrt's BusyBox build does not provide the stat applet. Stub the
+# metadata needed by the helper; filesystem assertions use the host stat.
+cat > "$BIN/stat" <<'EOF'
+#!/bin/sh
+[ "$1" = -c ] || exit 2
+format=$2
+path=$3
+case "$format:$path" in
+ '%u %a':.)
+  case "$PWD" in
+   */untrusted-parent) printf '%s 777\n' "$(id -u)" ;;
+   *) printf '%s 700\n' "$(id -u)" ;;
+  esac
+  ;;
+ '%a':*/status.txt|'%a':*.txt) echo 600 ;;
+ '%a':*) echo 700 ;;
+ *) exit 2 ;;
+esac
+EOF
+chmod 700 "$BIN/stat"
 mkdir -m 700 "$TMP/untrusted-parent"
 chmod 777 "$TMP/untrusted-parent"
 if PATH="$BIN:/usr/bin:/bin" sh "$HELPER" \
@@ -44,12 +64,18 @@ if PATH="$BIN:/usr/bin:/bin" sh "$HELPER" \
  fail "group/world-writable output parent accepted"
 fi
 PATH="$BIN:/usr/bin:/bin" sh "$HELPER" "$TMP/success"
-test "$(stat -c %a "$TMP/success")" = 700 || fail "directory mode"
-test "$(stat -c %a "$TMP/success/status.txt")" = 600 || fail "status mode"
+# BusyBox stat is unavailable; inspect ls mode output.
+# shellcheck disable=SC2012
+test "$(ls -ld "$TMP/success" | awk '{print $1}')" = drwx------ || fail "directory mode"
+# BusyBox stat is unavailable; inspect ls mode output.
+# shellcheck disable=SC2012
+test "$(ls -ld "$TMP/success/status.txt" | awk '{print $1}')" = -rw------- || fail "status mode"
 for f in fw4-ruleset nft-ruleset netifd-interfaces ip-address \
  ip-routes ip6-routes ip-rules ip6-rules loaded-modules; do
  test -s "$TMP/success/$f.txt" || fail "missing snapshot $f"
- test "$(stat -c %a "$TMP/success/$f.txt")" = 600 || fail "$f mode"
+# BusyBox stat is unavailable; inspect ls mode output.
+# shellcheck disable=SC2012
+ test "$(ls -ld "$TMP/success/$f.txt" | awk '{print $1}')" = -rw------- || fail "$f mode"
 done
 grep -Fx "fw4-ruleset	ok	0" "$TMP/success/status.txt" \
  >/dev/null || fail "fw4 success status"
@@ -79,10 +105,11 @@ grep -F "stat is required to inspect the output parent." \
  fail "missing stat error not reported"
 mkdir -m 700 "$TMP/missing-bin"
 cp "$BIN/ip" "$TMP/missing-bin/ip"
-for tool in stat id mkdir chmod; do
+for tool in id mkdir chmod; do
  tool_path=$(command -v "$tool") || fail "missing test prerequisite: $tool"
  ln -s "$tool_path" "$TMP/missing-bin/$tool"
 done
+ln -s "$BIN/stat" "$TMP/missing-bin/stat"
 PATH="$TMP/missing-bin" /bin/sh "$HELPER" "$TMP/missing"
 for name in fw4-ruleset nft-ruleset netifd-interfaces loaded-modules; do
  grep -Fx "$name	unavailable	-" "$TMP/missing/status.txt" \

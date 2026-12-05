@@ -90,6 +90,7 @@ jobs:
                 roles/router_storage/files/*|\
                 roles/router_storage/tasks/*|\
                 roles/router_storage/defaults/*|\
+                roles/router_storage/templates/mounts/*|\
                 roles/router_network/files/iface_names|\
                 roles/router_network/tests/*|\
                 .github/openwrt-versions.json|\
@@ -210,11 +211,15 @@ jobs:
           cp scripts/owrt-extra-runtime.sh "$RUNNER_TEMP/owrt-test/runtime.sh"
           cp scripts/tests/test-owrt-extra-runtime.sh \
             "$RUNNER_TEMP/owrt-test/runtime-tests.sh"
+          cp roles/router_storage/templates/mounts/verify_options.sh.j2 \
+            "$RUNNER_TEMP/owrt-test/mount-options.sh"
+          cp scripts/tests/test-router-storage-mount-options.sh \
+            "$RUNNER_TEMP/owrt-test/mount-options-tests.sh"
           docker run --rm \
             -v "$RUNNER_TEMP/owrt-test:/opt/owrt-test:ro" \
             --entrypoint busybox \
             "$OPENWRT_IMAGE" \
-            ash -c '
+            ash -c "$(cat <<'OPENWRT_TEST'
               set -eux
 
               cp /opt/owrt-test/owrt-extra.sh /tmp/owrt-extra-test.sh
@@ -299,7 +304,7 @@ jobs:
               monkey_count=3
               secretary_name=alice
               passenger_count=2
-              EOF_SENSITIVE
+          EOF_SENSITIVE
               cp /tmp/sensitive-text.txt /tmp/sensitive-text.original
               busybox ash /tmp/owrt-extra-test.sh --redact-text \
                 /tmp/sensitive-text.txt > /tmp/sensitive-text.redacted
@@ -336,7 +341,7 @@ jobs:
               readonly TOKEN=shell-token-secret
               local client_secret=shell-client-secret
               {"hostname": "router-name", "keyboard_layout": "us"}
-              EOF_JSON_SHELL
+          EOF_JSON_SHELL
               cp /tmp/json-shell-secrets.txt /tmp/json-shell-secrets.original
               busybox ash /tmp/owrt-extra-test.sh --redact-text \
                 /tmp/json-shell-secrets.txt > /tmp/json-shell-secrets.redacted
@@ -355,7 +360,7 @@ jobs:
 
               # Sensitive file classification is path-based; public keys and
               # ordinary public certificates are not treated as private keys.
-              if ! busybox ash /tmp/owrt-extra-test.sh \
+              if busybox ash /tmp/owrt-extra-test.sh \
                 --is-sensitive-path \
                 etc/passwd; then
                 :
@@ -363,7 +368,7 @@ jobs:
                 echo "Sensitive path not classified: etc/passwd" >&2
                 exit 1
               fi
-              if ! busybox ash /tmp/owrt-extra-test.sh \
+              if busybox ash /tmp/owrt-extra-test.sh \
                 --is-sensitive-path \
                 etc/shadow; then
                 :
@@ -371,7 +376,7 @@ jobs:
                 echo "Sensitive path not classified: etc/shadow" >&2
                 exit 1
               fi
-              if ! busybox ash /tmp/owrt-extra-test.sh \
+              if busybox ash /tmp/owrt-extra-test.sh \
                 --is-sensitive-path \
                 etc/dropbear/dropbear_ed25519_host_key; then
                 :
@@ -380,7 +385,7 @@ jobs:
                   "etc/dropbear/dropbear_ed25519_host_key" >&2
                 exit 1
               fi
-              if ! busybox ash /tmp/owrt-extra-test.sh \
+              if busybox ash /tmp/owrt-extra-test.sh \
                 --is-sensitive-path \
                 etc/ssh/ssh_host_ed25519_key; then
                 :
@@ -389,7 +394,7 @@ jobs:
                   "etc/ssh/ssh_host_ed25519_key" >&2
                 exit 1
               fi
-              if ! busybox ash /tmp/owrt-extra-test.sh \
+              if busybox ash /tmp/owrt-extra-test.sh \
                 --is-sensitive-path \
                 etc/uhttpd.key; then
                 :
@@ -397,7 +402,7 @@ jobs:
                 echo "Sensitive path not classified: etc/uhttpd.key" >&2
                 exit 1
               fi
-              if ! busybox ash /tmp/owrt-extra-test.sh \
+              if busybox ash /tmp/owrt-extra-test.sh \
                 --is-sensitive-path \
                 etc/ssl/private/server.key; then
                 :
@@ -406,7 +411,7 @@ jobs:
                   "etc/ssl/private/server.key" >&2
                 exit 1
               fi
-              if ! busybox ash /tmp/owrt-extra-test.sh \
+              if busybox ash /tmp/owrt-extra-test.sh \
                 --is-sensitive-path \
                 etc/wireguard/wg0.conf; then
                 :
@@ -414,7 +419,7 @@ jobs:
                 echo "Sensitive path not classified: etc/wireguard/wg0.conf" >&2
                 exit 1
               fi
-              if ! busybox ash /tmp/owrt-extra-test.sh \
+              if busybox ash /tmp/owrt-extra-test.sh \
                 --is-sensitive-path \
                 etc/openvpn/client.key; then
                 :
@@ -422,7 +427,7 @@ jobs:
                 echo "Sensitive path not classified: etc/openvpn/client.key" >&2
                 exit 1
               fi
-              if ! busybox ash /tmp/owrt-extra-test.sh \
+              if busybox ash /tmp/owrt-extra-test.sh \
                 --is-sensitive-path \
                 etc/ipsec.secrets; then
                 :
@@ -430,7 +435,7 @@ jobs:
                 echo "Sensitive path not classified: etc/ipsec.secrets" >&2
                 exit 1
               fi
-              if ! busybox ash /tmp/owrt-extra-test.sh \
+              if busybox ash /tmp/owrt-extra-test.sh \
                 --is-sensitive-path \
                 etc/swanctl/private/key.pem; then
                 :
@@ -439,7 +444,7 @@ jobs:
                   "etc/swanctl/private/key.pem" >&2
                 exit 1
               fi
-              if ! busybox ash /tmp/owrt-extra-test.sh \
+              if busybox ash /tmp/owrt-extra-test.sh \
                 --is-sensitive-path \
                 root/.ssh/id_ed25519; then
                 :
@@ -516,7 +521,11 @@ jobs:
               busybox ash -n /opt/owrt-test/runtime-tests.sh
               busybox ash /opt/owrt-test/runtime-tests.sh \
                 /opt/owrt-test/runtime.sh
-            '
+              busybox ash -n /opt/owrt-test/mount-options.sh
+              busybox ash /opt/owrt-test/mount-options-tests.sh \
+                /opt/owrt-test/mount-options.sh
+          OPENWRT_TEST
+            )"
 
       - name: Test MAC-based interface naming behavior
         run: |
