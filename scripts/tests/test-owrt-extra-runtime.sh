@@ -6,6 +6,7 @@ trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 BIN=$TMP/bin
 mkdir -m 700 "$BIN"
 fail() { echo "FAIL: $*" >&2; exit 1; }
+REAL_STAT=$(command -v stat) || fail "system stat is required for permission assertions"
 cat > "$BIN/fw4" <<'EOF'
 #!/bin/sh
 [ "$1" = print ] || exit 9
@@ -38,7 +39,7 @@ echo "fixture_module 123 0"
 EOF
 chmod 700 "$BIN/"*
 # OpenWrt's BusyBox build does not provide the stat applet. Stub the
-# metadata needed by the helper and the mode assertions below.
+# metadata needed by the helper; filesystem assertions use the host stat.
 cat > "$BIN/stat" <<'EOF'
 #!/bin/sh
 [ "$1" = -c ] || exit 2
@@ -57,8 +58,6 @@ case "$format:$path" in
 esac
 EOF
 chmod 700 "$BIN/stat"
-PATH="$BIN:/usr/bin:/bin"
-export PATH
 mkdir -m 700 "$TMP/untrusted-parent"
 chmod 777 "$TMP/untrusted-parent"
 if PATH="$BIN:/usr/bin:/bin" sh "$HELPER" \
@@ -66,12 +65,12 @@ if PATH="$BIN:/usr/bin:/bin" sh "$HELPER" \
  fail "group/world-writable output parent accepted"
 fi
 PATH="$BIN:/usr/bin:/bin" sh "$HELPER" "$TMP/success"
-test "$(stat -c %a "$TMP/success")" = 700 || fail "directory mode"
-test "$(stat -c %a "$TMP/success/status.txt")" = 600 || fail "status mode"
+test "$("$REAL_STAT" -c %a "$TMP/success")" = 700 || fail "directory mode"
+test "$("$REAL_STAT" -c %a "$TMP/success/status.txt")" = 600 || fail "status mode"
 for f in fw4-ruleset nft-ruleset netifd-interfaces ip-address \
  ip-routes ip6-routes ip-rules ip6-rules loaded-modules; do
  test -s "$TMP/success/$f.txt" || fail "missing snapshot $f"
- test "$(stat -c %a "$TMP/success/$f.txt")" = 600 || fail "$f mode"
+ test "$("$REAL_STAT" -c %a "$TMP/success/$f.txt")" = 600 || fail "$f mode"
 done
 grep -Fx "fw4-ruleset	ok	0" "$TMP/success/status.txt" \
  >/dev/null || fail "fw4 success status"
