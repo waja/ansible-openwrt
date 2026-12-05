@@ -1,8 +1,8 @@
 set -eu
-target='{{ storage_mount_target }}'
-probe_output='{{ storage_mount_probe_output }}'
+target='{{ router_storage_mount_target }}'
+probe_output='{{ router_storage_mount_probe_output }}'
 device="$(printf '%s\n' "$probe_output" | sed -n 's/^device=//p')"
-expected_fstype="{{ storage_mount_fstype }}"
+expected_fstype="{{ router_storage_mount_fstype }}"
 device_identity() {
   stat -c '%t:%T' "$1" 2>/dev/null
 }
