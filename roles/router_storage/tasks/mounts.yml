@@ -45,7 +45,7 @@
   ansible.builtin.assert:
     that:
       - >-
-        (router_storage_mounts | map(attribute='name') | list | unique | length)
+        (router_storage_mounts | map(attribute='name') | list | unique(case_sensitive=true) | length)
         == (router_storage_mounts | length)
       - >-
         (router_storage_mounts | map(attribute='uuid') | map('lower')
@@ -53,7 +53,7 @@
         == (router_storage_mounts | length)
       - >-
         (router_storage_mounts | map(attribute='target', default='/opt')
-        | list | unique | length) == (router_storage_mounts | length)
+        | list | unique(case_sensitive=true) | length) == (router_storage_mounts | length)
     fail_msg: >-
       External storage mount names, UUIDs, and targets must each be unique.
 
@@ -76,7 +76,7 @@
   action: "community.openwrt.{{ openwrt_package_manager }}"
   args:
     name: >-
-      {{ (['block-mount'] +
+      {{ (['block-mount', 'coreutils-stat'] +
           (['kmod-fs-ext4']
            if 'ext4' in (router_storage_mounts
                          | map(attribute='filesystem', default='ext4')
