@@ -6,7 +6,6 @@ trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 BIN=$TMP/bin
 mkdir -m 700 "$BIN"
 fail() { echo "FAIL: $*" >&2; exit 1; }
-REAL_STAT=$(command -v stat) || fail "system stat is required for permission assertions"
 cat > "$BIN/fw4" <<'EOF'
 #!/bin/sh
 [ "$1" = print ] || exit 9
@@ -65,12 +64,12 @@ if PATH="$BIN:/usr/bin:/bin" sh "$HELPER" \
  fail "group/world-writable output parent accepted"
 fi
 PATH="$BIN:/usr/bin:/bin" sh "$HELPER" "$TMP/success"
-test "$("$REAL_STAT" -c %a "$TMP/success")" = 700 || fail "directory mode"
-test "$("$REAL_STAT" -c %a "$TMP/success/status.txt")" = 600 || fail "status mode"
+test "$(ls -ld "$TMP/success" | awk '{print $1}')" = drwx------ || fail "directory mode"
+test "$(ls -ld "$TMP/success/status.txt" | awk '{print $1}')" = -rw------- || fail "status mode"
 for f in fw4-ruleset nft-ruleset netifd-interfaces ip-address \
  ip-routes ip6-routes ip-rules ip6-rules loaded-modules; do
  test -s "$TMP/success/$f.txt" || fail "missing snapshot $f"
- test "$("$REAL_STAT" -c %a "$TMP/success/$f.txt")" = 600 || fail "$f mode"
+ test "$(ls -ld "$TMP/success/$f.txt" | awk '{print $1}')" = -rw------- || fail "$f mode"
 done
 grep -Fx "fw4-ruleset	ok	0" "$TMP/success/status.txt" \
  >/dev/null || fail "fw4 success status"
