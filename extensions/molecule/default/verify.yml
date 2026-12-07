@@ -2357,6 +2357,45 @@
                   target: ACCEPT
           register: router_firewall_snapshot_fallback_fixtures
 
+        - name: Store generated anonymous firewall section IDs
+          ansible.builtin.set_fact:
+            router_firewall_snapshot_fallback_zone_id: >-
+              {{
+                router_firewall_snapshot_fallback_fixtures.operations[0].result
+              }}
+            router_firewall_snapshot_fallback_rule_id: >-
+              {{
+                router_firewall_snapshot_fallback_fixtures.operations[1].result
+              }}
+          changed_when: false
+
+        - name: Read firewall output with anonymous snapshot fixtures
+          community.openwrt.uci:
+            command: show
+            config: firewall
+          register: router_firewall_snapshot_with_fixtures
+          changed_when: false
+
+        - name: Store positional references for anonymous snapshot fixtures
+          ansible.builtin.set_fact:
+            router_firewall_snapshot_fallback_zone_ref: >-
+              {{
+                router_firewall_snapshot_with_fixtures.result
+                | regex_search(
+                    '(?m)^firewall\\.@zone\\[[0-9]+\\](?=\\.name='
+                    ~ "'" ~ router_firewall_snapshot_fallback_zone ~ "'"
+                  )
+              }}
+            router_firewall_snapshot_fallback_rule_ref: >-
+              {{
+                router_firewall_snapshot_with_fixtures.result
+                | regex_search(
+                    '(?m)^firewall\\.@rule\\[[0-9]+\\](?=\\.name='
+                    ~ "'" ~ router_firewall_snapshot_fallback_rule ~ "'"
+                  )
+              }}
+          changed_when: false
+
         - name: Find generated firewall fallback fixture IDs
           community.openwrt.uci:
             command: find_all
@@ -2381,18 +2420,6 @@
               - >-
                 router_firewall_snapshot_fallback_matches.results[1].result_list
                 | length == 1
-
-        - name: Store generated anonymous firewall section IDs
-          ansible.builtin.set_fact:
-            router_firewall_snapshot_fallback_zone_id: >-
-              {{
-                router_firewall_snapshot_fallback_fixtures.operations[0].result
-              }}
-            router_firewall_snapshot_fallback_rule_id: >-
-              {{
-                router_firewall_snapshot_fallback_fixtures.operations[1].result
-              }}
-          changed_when: false
 
         - name: Verify generated firewall section IDs were discovered
           ansible.builtin.assert:
@@ -2564,17 +2591,11 @@
                   ~ "'"
                 )
               - >-
-                (
-                  "firewall."
-                  ~ router_firewall_snapshot_fallback_zone_id
-                  ~ "=zone"
-                ) not in router_firewall_snapshot_after.result
+                router_firewall_snapshot_fallback_zone_ref
+                not in router_firewall_snapshot_after.result
               - >-
-                (
-                  "firewall."
-                  ~ router_firewall_snapshot_fallback_rule_id
-                  ~ "=rule"
-                ) not in router_firewall_snapshot_after.result
+                router_firewall_snapshot_fallback_rule_ref
+                not in router_firewall_snapshot_after.result
               - >-
                 ("config zone '" ~ router_firewall_snapshot_named_zone ~ "'")
                 not in (router_firewall_snapshot_persisted.content | b64decode)
@@ -2595,7 +2616,7 @@
               configuration, or pending UCI changes were left behind.
 
       always:
-        - name: Remove firewall snapshot test fixtures
+        - name: Remove named firewall snapshot test fixtures
           community.openwrt.uci:
             autocommit: true
             operations:
@@ -2603,7 +2624,34 @@
                 key: firewall.{{ router_firewall_snapshot_named_zone }}
               - command: absent
                 key: firewall.{{ router_firewall_snapshot_named_rule }}
+
+        - name: Remove anonymous firewall snapshot test fixtures
+          community.openwrt.uci:
+            autocommit: true
+            operations:
               - command: absent
                 key: firewall.{{ router_firewall_snapshot_fallback_zone_id }}
               - command: absent
                 key: firewall.{{ router_firewall_snapshot_fallback_rule_id }}
+          when:
+            - router_firewall_snapshot_fallback_zone_id is defined
+            - router_firewall_snapshot_fallback_rule_id is defined
+
+        - name: Remove anonymous firewall snapshot fixtures by name
+          community.openwrt.uci:
+            autocommit: true
+            operations:
+              - command: absent
+                config: firewall
+                type: zone
+                find:
+                  name: "{{ router_firewall_snapshot_fallback_zone }}"
+              - command: absent
+                config: firewall
+                type: rule
+                find:
+                  name: "{{ router_firewall_snapshot_fallback_rule }}"
+          when:
+            - >-
+              router_firewall_snapshot_fallback_zone_id is not defined
+              or router_firewall_snapshot_fallback_rule_id is not defined
