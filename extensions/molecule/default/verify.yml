@@ -2263,22 +2263,6 @@
       register: router_firewall_snapshot_before
       changed_when: false
 
-    - name: Count existing anonymous firewall zones and rules
-      ansible.builtin.set_fact:
-        router_firewall_snapshot_anonymous_zone_count_before: >-
-          {{
-            router_firewall_snapshot_before.result
-            | regex_findall('(?m)^firewall\\.@zone\\[[0-9]+\\]=zone$')
-            | length
-          }}
-        router_firewall_snapshot_anonymous_rule_count_before: >-
-          {{
-            router_firewall_snapshot_before.result
-            | regex_findall('(?m)^firewall\\.@rule\\[[0-9]+\\]=rule$')
-            | length
-          }}
-      changed_when: false
-
     - name: Ensure snapshot fixture names and unknown IDs are not in use
       ansible.builtin.assert:
         that:
@@ -2580,6 +2564,18 @@
                   ~ "'"
                 )
               - >-
+                (
+                  "firewall."
+                  ~ router_firewall_snapshot_fallback_zone_id
+                  ~ "=zone"
+                ) not in router_firewall_snapshot_after.result
+              - >-
+                (
+                  "firewall."
+                  ~ router_firewall_snapshot_fallback_rule_id
+                  ~ "=rule"
+                ) not in router_firewall_snapshot_after.result
+              - >-
                 ("config zone '" ~ router_firewall_snapshot_named_zone ~ "'")
                 not in (router_firewall_snapshot_persisted.content | b64decode)
               - >-
@@ -2591,18 +2587,6 @@
               - >-
                 ("option name '" ~ router_firewall_snapshot_fallback_rule ~ "'")
                 not in (router_firewall_snapshot_persisted.content | b64decode)
-              - >-
-                (
-                  router_firewall_snapshot_after.result
-                  | regex_findall('(?m)^firewall\\.@zone\\[[0-9]+\\]=zone$')
-                  | length
-                ) == router_firewall_snapshot_anonymous_zone_count_before
-              - >-
-                (
-                  router_firewall_snapshot_after.result
-                  | regex_findall('(?m)^firewall\\.@rule\\[[0-9]+\\]=rule$')
-                  | length
-                ) == router_firewall_snapshot_anonymous_rule_count_before
               - >-
                 router_firewall_snapshot_pending_changes.changes
                 | default({}) == {}
@@ -2620,12 +2604,6 @@
               - command: absent
                 key: firewall.{{ router_firewall_snapshot_named_rule }}
               - command: absent
-                config: firewall
-                type: zone
-                find:
-                  name: "{{ router_firewall_snapshot_fallback_zone }}"
+                key: firewall.{{ router_firewall_snapshot_fallback_zone_id }}
               - command: absent
-                config: firewall
-                type: rule
-                find:
-                  name: "{{ router_firewall_snapshot_fallback_rule }}"
+                key: firewall.{{ router_firewall_snapshot_fallback_rule_id }}
