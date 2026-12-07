@@ -11,6 +11,11 @@ its configured OpenWrt package repositories. The package provides both
 configuration. No third-party feed, installer script, or manually
 downloaded binary is required.
 
+The Tailscale service also requires kernel TUN/TAP support. The standard
+playbook includes `kmod-tun` in the packages managed for the Tailscale
+service, so it is installed automatically when
+`router_tailscale_enabled: true`. No separate manual installation is needed.
+
 ## Enable Tailscale
 
 Set the following in `host_vars/router1.yml` or a suitable group vars file:

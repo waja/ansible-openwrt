@@ -304,7 +304,14 @@
         that:
           - >-
             router_packages_install_list ==
-            ['busybox', 'openwrt-keyring', 'snmpd', 'xinetd', 'tailscale']
+            [
+              'busybox', 'openwrt-keyring', 'snmpd',
+              'xinetd', 'kmod-tun', 'tailscale'
+            ]
+
+    - name: Verify Tailscale TUN kernel support is installed
+      ansible.builtin.raw: apk info -e kmod-tun
+      changed_when: false
 
     - name: Create obsolete SNMP configuration for the cleanup test
       community.openwrt.file:

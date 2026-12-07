@@ -19,4 +19,5 @@ router_packages_service_package_map:
   xinetd:
     - xinetd
   tailscale:
+    - kmod-tun
     - tailscale
