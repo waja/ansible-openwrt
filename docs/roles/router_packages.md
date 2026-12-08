@@ -25,7 +25,6 @@ packages for services managed elsewhere.
 | `router_packages_managed_services` | `[]` | Services whose packages should also be installed |
 | `router_packages_service_package_map` | See below | Package map |
 
-
 The default package map is:
 
 ```yaml
