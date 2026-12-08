@@ -309,10 +309,6 @@
               'xinetd', 'kmod-tun', 'tailscale'
             ]
 
-    - name: Verify Tailscale TUN kernel support is installed
-      ansible.builtin.raw: apk info -e kmod-tun
-      changed_when: false
-
     - name: Create obsolete SNMP configuration for the cleanup test
       community.openwrt.file:
         path: /etc/config/snmpd-opkg

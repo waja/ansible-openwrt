@@ -23,14 +23,27 @@ packages for services managed elsewhere.
 | --- | --- | --- |
 | `router_packages_list` | `busybox`, `openwrt-keyring`, `muninlite`, `rsync`, `uhttpd`, `uhttpd-mod-ubus`, `rpcd` | Packages to install directly |
 | `router_packages_managed_services` | `[]` | Services whose packages should also be installed |
-| `router_packages_service_package_map` | `snmpd: [snmpd]`, `xinetd: [xinetd]` | Mapping from service names to one or more package names |
+| `router_packages_service_package_map` | See below | Package map |
+
+The default package map is:
+
+```yaml
+router_packages_service_package_map:
+  snmpd: [snmpd]
+  xinetd: [xinetd]
+  tailscale:
+    - kmod-tun
+    - tailscale
+```
 
 Do not add packages to `router_packages_list` solely because they are
 required by a managed service. For example, `snmpd` and `xinetd` are
 installed automatically while they remain in the default
-`router_base_services` list and have their default mappings. Add packages
-to `router_packages_list` when you want them independently of the
-managed service list.
+`router_base_services` list and have their default mappings. When
+`router_tailscale_enabled: true`, the standard playbook also manages
+Tailscale's `tailscale` and `kmod-tun` packages through this mapping.
+Add packages to `router_packages_list` when you want them independently
+of the managed service list.
 
 Each mapping entry is a list of packages. A service can therefore require
 multiple packages, and its service name does not have to match its package
