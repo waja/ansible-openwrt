@@ -26,7 +26,9 @@
           '^/(overlay|rom|tmp|etc|dev|proc|sys|root|home|usr|bin|sbin|lib)(/|$)'
         )
       - "'/../' not in (item.target | default('/opt'))"
-      - (item.filesystem | default('ext4')) in ['ext4', 'btrfs', 'vfat', 'exfat']
+      - >-
+  (item.filesystem | default('ext4')) in
+  ['ext4', 'btrfs', 'vfat', 'exfat']
       - (item.options | default('defaults')) is match('^[A-Za-z0-9_,=:-]+$')
       - item.packages | default([]) is sequence
       - item.packages | default([]) is not string
