@@ -1,5 +1,11 @@
 # AGENTS.md
 
+These instructions extend the shared development guidelines in
+[waja/waja/AGENTS.md](https://github.com/waja/waja/blob/main/AGENTS.md).
+The central guidelines apply to this repository. This file documents
+repository-specific architecture, Ansible and OpenWrt conventions, tooling,
+testing, CI, and workflow requirements.
+
 ## Project context
 
 Ansible project `waja.ansible_openwrt` for configuring OpenWrt routers.
@@ -133,83 +139,32 @@ or issue rather than relying on an external link alone.
 
 ## Issue and PR workflow
 
-- Group related issues under a clearly scoped parent issue when the work
-  consists of multiple coordinated implementation steps.
-- Describe the purpose of each child issue and document the intended
-  implementation order when dependencies exist.
-- Keep independent work explicitly out of the dependency chain.
-- Implement one child issue at a time unless there is a clear technical reason
-  to combine changes. Keep each PR focused on its corresponding work item.
-- Use GitHub's native sub-issue relationships when available; otherwise keep
-  the parent issue's linked work-item list accurate.
+- Pull requests target `development`, not `master`. A dedicated workflow
+  warns on PRs that target `master` and adds the `needs-rebase` label.
 - Create every new pull request targeting `development` as a **Draft**.
   Keep it in draft while implementation and self-review are in progress.
-  Mark it ready for review only after the full diff has been reviewed, all
-  checks required for that PR by the applicable workflows and repository
-  policy have reached successful conclusions, and the PR is ready for
-  reviewer feedback, and only after explicit approval from the user.
-  Passing CI and a complete self-review do not by themselves authorize
-  changing a PR from Draft to Ready for review. For a specific PR, applicable
-  checks are all checks required by repository policy or triggered by the
-  GitHub Actions workflows for that PR, including jobs selected by path
-  filters, conditions, and test matrices. Workflows or jobs that are not triggered because their documented
+  Mark it ready only after the full diff has been reviewed, all checks
+  applicable to that PR have succeeded, and the user has explicitly approved
+  the transition. CI and self-review alone do not authorize marking it ready.
+- For this repository, applicable checks are those required by repository
+  policy or triggered by the workflows for the PR, including path filters,
+  conditions, and test matrices. Workflows or jobs whose documented
   conditions are not met are not required. Do not assume every workflow or
-  test suite must run for every PR. If further implementation changes are
-  needed, convert the PR back to draft until they are complete.
+  test suite must run for every PR.
 - Do not commit or push changes directly to `development` or `master`.
-  All changes to either integration branch, including emergency fixes and
-  automated maintenance changes, must be proposed and merged through a
-  pull request. This applies to all contributors, including repository
-  maintainers.
-- These are the repository's required contribution rules. GitHub branch
-  protection and ruleset settings are a separate enforcement mechanism;
-  verify those settings independently and keep this document aligned
-  with the repository's actual merge policy. Do not claim that a rule is
-  technically enforced by GitHub unless that enforcement has been verified.
-- Before rebasing a PR branch, inspect GitHub's current mergeability state
-  and determine whether GitHub can merge it without rewriting branch history.
-  Do not rebase solely to eliminate a non-zero behind count or make the branch
-  appear up to date when GitHub can already merge the PR.
-- Rebase only when GitHub cannot merge because the branch must be updated,
-  or another concrete repository requirement makes it necessary. Prefer
-  resolving the actual merge blocker with the least disruptive approach.
-- Before every merge, inspect the complete PR commit list and history.
-  Verify the intended commit count and order, meaningful messages, coherent
-  scope, and absence of exploratory, debugging, accidental, or redundant
-  commits.
-- Consolidate or rewrite history only when needed to meet the intended
-  merge-history quality and when rewriting the PR branch is safe. Preserve
-  unrelated and shared commits; prefer a non-rewriting alternative when
-  history is already shared or in use.
-- Choose the merge method deliberately and verify that the resulting history
-  matches the repository's intended policy.
+  All changes to either branch must be proposed and merged through a PR.
+- Group coordinated work under a clearly scoped parent issue. Describe
+  dependencies and intended order, keep independent work out of dependency
+  chains, and implement one child issue at a time unless there is a clear
+  technical reason to combine them.
 
 ## Development workflow
 
-Keep the PR branch history focused on reviewed, coherent changes. Do not
-use commits on the PR branch as a scratchpad for intermediate experiments.
-
-1. Prepare related edits in a local working tree or a separate scratch branch.
-2. Review the complete diff before committing, including surrounding logic,
-   defaults, tests, and documentation affected by the change.
-3. Run the applicable local checks before committing when the required
-   tooling is available. At minimum, run the fast local checks listed below
-   for Ansible changes.
-4. Commit only a coherent, reviewed unit of work. Use a message that explains
-   the change's intent; avoid commits that merely reverse or repair a
-   just-created, unreviewed commit.
-5. Before pushing, inspect the final diff and commit list against the PR base.
-   Do not push known-broken or exploratory intermediate states just to save
-   progress.
-6. Report which checks actually ran and their results. Clearly distinguish
-   static inspection from executed tests. If a check cannot run locally, say
-   why and rely on CI where appropriate; do not imply it passed.
-
-If a mistake has already been pushed, fix and verify the complete change before
-adding more commits. Consolidate noisy commits only when they are your own and
-rewriting the branch is safe; never rewrite unrelated commits or shared work.
-Prefer a clean follow-up commit over history rewriting when the branch has
-other contributors or its history is already in use.
+Before committing Ansible changes, run the fast local checks listed under
+[Important commands](#fast-local-checks) when the required tooling is
+available. Report which checks actually ran and distinguish static inspection
+from executed tests. If a check cannot run locally, state why and rely on CI
+where appropriate.
 
 ## Change scope and technical decisions
 
@@ -255,23 +210,6 @@ the implementation direction is settled.
   and tests.
 - Record relevant findings and lasting design decisions in the issue or
   project documentation; do not rely on an external link alone.
-
-Prefer the smallest focused change that solves the problem reliably and fits
-the repository's existing conventions, runtime environment, and security
-model. Avoid unrelated refactoring and unnecessary changes to permissions,
-dependencies, infrastructure, or test setup.
-
-Before introducing a significant deviation from the existing approach, first
-check whether a simpler solution can work. If multiple viable options remain,
-summarize their trade-offs and discuss them with the developer before
-implementing the deviation. This is especially important for broader
-refactors, additional privileges, new dependencies, or changes to the normal
-runtime or CI environment.
-
-A minimal diff is a preference, not an absolute goal: do not sacrifice
-correctness, security, reliability, test coverage, or maintainability merely
-to reduce the number of changed lines. Explain when a larger change is
-necessary and why.
 
 ### Avoid duplicated moving values
 
