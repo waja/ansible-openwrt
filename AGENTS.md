@@ -146,6 +146,8 @@ or issue rather than relying on an external link alone.
   Mark it ready only after the full diff has been reviewed, all checks
   applicable to that PR have succeeded, and the user has explicitly approved
   the transition. CI and self-review alone do not authorize marking it ready.
+  If further implementation changes are needed after that, return the PR to
+  draft until they are complete.
 - For this repository, applicable checks are those required by repository
   policy or triggered by the workflows for the PR, including path filters,
   conditions, and test matrices. Workflows or jobs whose documented
