@@ -1,0 +1,66 @@
+# roles/router_storage/tasks/apply_mount.yml
+---
+- name: Mount and persist external storage safely
+  block:
+    - name: Mount and verify external storage
+      ansible.builtin.raw: >-
+        {{ lookup('template', 'mounts/mount_verify.sh.j2') }}
+      register: router_storage_mount_apply
+      changed_when: "'changed=1' in router_storage_mount_apply.stdout"
+      vars:
+        router_storage_mount_uuid: "{{ item.uuid }}"
+        router_storage_mount_target: "{{ item.target | default('/opt') }}"
+        router_storage_mount_fstype: "{{ item.filesystem | default('ext4') }}"
+        router_storage_mount_probe_output: >-
+          {{
+            router_storage_mount_probe.results[router_storage_mount_index].stdout
+            | replace('\r', '')
+          }}
+
+    - name: Configure persistent external storage mount
+      community.openwrt.uci:
+        command: section
+        config: fstab
+        type: mount
+        name: "router_storage_{{ item.name }}"
+        value:
+          uuid: "{{ item.uuid }}"
+          target: "{{ item.target | default('/opt') }}"
+          fstype: "{{ item.filesystem | default('ext4') }}"
+          options: "{{ item.options | default('') }}"
+          enabled: '1'
+        replace: true
+        autocommit: true
+
+    - name: Commit pending external storage mount changes
+      ansible.builtin.raw: |
+        set -eu
+        if [ -n "$(uci changes fstab)" ]; then
+          uci commit fstab
+          echo committed=1
+        fi
+      register: router_storage_mount_commit
+      changed_when: "'committed=1' in router_storage_mount_commit.stdout"
+
+  rescue:
+    - name: Roll back a newly created mount when persistence fails
+      ansible.builtin.raw: |
+        target='{{ item.target | default('/opt') }}'
+        if awk -v target="$target" '
+          $2 == target { found=1 }
+          END { exit !found }
+        ' /proc/mounts; then
+          umount "$target" && echo 'rolled_back=1'
+        fi
+      register: router_storage_mount_rollback
+      changed_when: "'rolled_back=1' in router_storage_mount_rollback.stdout"
+      when:
+        - router_storage_mount_apply is defined
+        - router_storage_mount_apply.changed | default(false)
+
+    - name: Report external mount application or persistence failure
+      ansible.builtin.fail:
+        msg: >-
+          Applying or persisting external mount {{ item.name }} failed.
+          A newly created runtime mount may still be active if rollback failed.
+          Check the warnings and current mount state before continuing.

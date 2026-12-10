@@ -1,0 +1,11 @@
+targets_overlap() {
+  first="$1"
+  second="$2"
+  [ -n "$first" ] && [ -n "$second" ] || return 1
+  [ "$first" = "$second" ] && return 0
+  [ "$first" = "/" ] && return 0
+  [ "$second" = "/" ] && return 0
+  case "$first" in "$second"/*) return 0 ;; esac
+  case "$second" in "$first"/*) return 0 ;; esac
+  return 1
+}

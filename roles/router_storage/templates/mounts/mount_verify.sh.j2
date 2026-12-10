@@ -1,0 +1,201 @@
+set -eu
+{% include 'mounts/verify_btrfs_default.sh.j2' %}
+uuid="$(printf '%s' '{{ router_storage_mount_uuid }}' | tr 'A-Z' 'a-z')"
+target='{{ router_storage_mount_target }}'
+expected_fstype="{{ router_storage_mount_fstype }}"
+device_identity() {
+  stat -c '%t:%T' "$1" 2>/dev/null
+}
+mount_root() {
+  awk -v target="$1" '$5 == target { root=$4 } END { print root }' \
+    /proc/self/mountinfo
+}
+mount_root_matches() {
+  case "$expected_fstype:$1" in
+    btrfs:/|btrfs:/@) verify_btrfs_default_subvolume "$target" ;;
+    *:/) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+probe_output='{{ router_storage_mount_probe_output }}'
+device="$(printf '%s\n' "$probe_output" | sed -n 's/^device=//p')"
+block_info="$(block info)"
+resolved="$(printf '%s\n' "$block_info" | awk -v uuid="$uuid" '
+  {
+    device = $1
+    sub(/:$/, "", device)
+    if (match($0, /^[^[:space:]]+[[:space:]]+UUID="[^"]+"/)) {
+      uuid_field = substr($0, RSTART, RLENGTH)
+      sub(/^.*UUID="/, "", uuid_field)
+      sub(/"$/, "", uuid_field)
+      if (tolower(uuid_field) == uuid) print device
+    }
+  }
+')"
+[ "$resolved" = "$device" ] || {
+  echo "UUID $uuid resolved to a different device before mounting" >&2
+  exit 1
+}
+changed=0
+verified_ok=0
+trap 'if [ "$changed" -eq 1 ] && [ "$verified_ok" -eq 0 ]; then
+  umount "$target" || echo "WARNING: unable to roll back $target" >&2
+fi' EXIT
+
+existing_target="$(awk -v target="$target" '$2 == target {print $1 "|" $3}' /proc/mounts)"
+matching_existing_target=false
+if [ -n "$existing_target" ]; then
+  existing_source="$(printf '%s\n' "$existing_target" | cut -d '|' -f 1)"
+  existing_fstype="$(printf '%s\n' "$existing_target" | cut -d '|' -f 2)"
+  existing_root="$(mount_root "$target")"
+  requested_identity="$(device_identity "$device")"
+  existing_identity="$(device_identity "$existing_source" || true)"
+  if [ -n "$requested_identity" ] &&
+    [ "$existing_identity" = "$requested_identity" ] &&
+    [ "$existing_fstype" = "$expected_fstype" ]; then
+    mount_root_matches "$existing_root" || {
+      echo "Mount target $target is not mounted from the filesystem root" >&2
+      exit 1
+    }
+    matching_existing_target=true
+  fi
+fi
+target_parent="$target"
+while [ "$target_parent" != "/" ]; do
+  if [ -L "$target_parent" ]; then
+    echo "Mount target path contains symbolic link $target_parent" >&2
+    exit 1
+  fi
+  if [ -d "$target_parent" ] && ! {
+    [ "$target_parent" = "$target" ] &&
+      [ "$matching_existing_target" = true ]
+  }; then
+    owner_mode="$(stat -c '%u %a' "$target_parent")"
+    set -- $owner_mode
+    mode_value="$(printf '%s' "$2" | sed 's/^0*//')"
+    mode_value="${mode_value:-0}"
+    mode_number=$((0$mode_value))
+    if [ $((mode_number & 18)) -ne 0 ]; then
+      echo "Mount target ancestor $target_parent is group/world writable" >&2
+      exit 1
+    fi
+    [ "$1" = 0 ] || {
+      echo "Mount target ancestor $target_parent is not root-owned" >&2
+      exit 1
+    }
+  fi
+  target_parent="${target_parent%/*}"
+  [ -n "$target_parent" ] || target_parent="/"
+done
+mkdir -p "$target"
+
+existing_target="$(awk -v target="$target" \
+  '$2 == target {print $1 "|" $3}' /proc/mounts)"
+if [ -n "$existing_target" ]; then
+  existing_source="$(printf '%s\n' "$existing_target" | cut -d '|' -f 1)"
+  existing_fstype="$(printf '%s\n' "$existing_target" | cut -d '|' -f 2)"
+  existing_root="$(mount_root "$target")"
+  mount_root_matches "$existing_root" || {
+    echo "Mount target $target is not mounted from the filesystem root" >&2
+    exit 1
+  }
+  requested_identity="$(device_identity "$device")"
+  existing_identity="$(device_identity "$existing_source" || true)"
+  [ -n "$requested_identity" ] &&
+    [ "$existing_identity" = "$requested_identity" ] &&
+    [ "$existing_fstype" = "$expected_fstype" ] || {
+    echo "Mount target $target is already used by" \
+      "$existing_source ($existing_fstype)" >&2
+    exit 1
+  }
+else
+  requested_identity="$(device_identity "$device")"
+  existing_device_mount=""
+  while read -r mounted_source mounted_target rest; do
+    mounted_identity="$(device_identity "$mounted_source" || true)"
+    if [ -n "$requested_identity" ] &&
+      [ "$mounted_identity" = "$requested_identity" ]; then
+      existing_device_mount="$mounted_target"
+      break
+    fi
+  done < /proc/mounts
+  [ -z "$existing_device_mount" ] || {
+    echo "Device $device is already mounted at $existing_device_mount" >&2
+    exit 1
+  }
+  target_contents="$(find "$target" -mindepth 1 -maxdepth 1 -print)" || {
+    echo "Unable to inspect mount target $target" >&2
+    exit 1
+  }
+  if [ -n "$target_contents" ]; then
+    echo "Mount target $target is not empty; refusing to" \
+      "hide existing data" >&2
+    exit 1
+  fi
+  if [ -n "{{ item.options | default('') }}" ]; then
+    mount -t "$expected_fstype" \
+      -o "{{ item.options | default('') }}" "$device" "$target"
+  else
+    mount -t "$expected_fstype" "$device" "$target"
+  fi
+  changed=1
+fi
+
+verified="$(awk -v target="$target" \
+  '$2 == target {print $1 "|" $3}' /proc/mounts)"
+verified_source="$(printf '%s\n' "$verified" | cut -d '|' -f 1)"
+verified_fstype="$(printf '%s\n' "$verified" | cut -d '|' -f 2)"
+requested_identity="$(device_identity "$device")"
+verified_identity="$(device_identity "$verified_source" || true)"
+[ -n "$requested_identity" ] &&
+  [ "$verified_identity" = "$requested_identity" ] &&
+  [ "$verified_fstype" = "$expected_fstype" ] || {
+  echo "Mount verification failed for $target (UUID $uuid)" >&2
+  exit 1
+}
+mounted_uuid="$(printf '%s\n' "$(block info)" | awk -v device="$device" '
+  {
+    found_device = $1
+    sub(/:$/, "", found_device)
+    if (found_device != device) next
+    if (match($0, /^[^[:space:]]+[[:space:]]+UUID="[^"]+"/)) {
+      value = substr($0, RSTART, RLENGTH)
+      sub(/^.*UUID="/, "", value)
+      sub(/"$/, "", value)
+      print tolower(value)
+    }
+  }
+')"
+[ "$mounted_uuid" = "$uuid" ] || {
+  echo "Mounted device $device does not have requested UUID $uuid" >&2
+  exit 1
+}
+requested_options="{{ item.options | default('') }}"
+if [ -n "$requested_options" ]; then
+  effective_options="$(awk -v target="$target" \
+    '$2 == target {print $4}' /proc/mounts)"
+  ext4_effective_options=""
+  case ",$requested_options," in
+    *,nodiscard,*)
+      if [ "$expected_fstype" = ext4 ] &&
+        ! printf '%s\n' "$effective_options" | tr ',' '\n' |
+          grep -Fxq discard; then
+        ext4_options_file="/proc/fs/ext4/${device##*/}/options"
+        [ -r "$ext4_options_file" ] || {
+          echo "Unable to verify ext4 nodiscard: $ext4_options_file is unavailable" >&2
+          exit 1
+        }
+        ext4_effective_options="$(cat "$ext4_options_file")" || {
+          echo "Unable to read effective ext4 mount options" >&2
+          exit 1
+        }
+      fi
+      ;;
+  esac
+  {% include 'mounts/verify_options.sh.j2' %}
+  verify_mount_options "$expected_fstype" "$requested_options" \
+    "$effective_options" "$target" "$ext4_effective_options"
+fi
+verified_ok=1
+echo "device=$device"
+echo "changed=$changed"
