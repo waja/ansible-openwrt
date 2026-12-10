@@ -2410,7 +2410,7 @@
               {{
                 router_firewall_snapshot_with_fixtures.result
                 | regex_findall(
-                    "firewall[.]@zone\\[[0-9]+\\][.]name='"
+                    "firewall[.]@zone\[[0-9]+\][.]name='"
                     ~ router_firewall_snapshot_fallback_zone ~ "'"
                   )
                 | first
@@ -2421,7 +2421,7 @@
               {{
                 router_firewall_snapshot_with_fixtures.result
                 | regex_findall(
-                    "firewall[.]@rule\\[[0-9]+\\][.]name='"
+                    "firewall[.]@rule\[[0-9]+\][.]name='"
                     ~ router_firewall_snapshot_fallback_rule ~ "'"
                   )
                 | first
@@ -2438,7 +2438,7 @@
               {{
                 router_firewall_snapshot_with_fixtures.result
                 | regex_findall(
-                    "firewall[.]@zone\\[[0-9]+\\][.]name='"
+                    "firewall[.]@zone\[[0-9]+\][.]name='"
                     ~ router_firewall_snapshot_fallback_zone ~ "'"
                   )
                 | to_nice_json
@@ -2446,7 +2446,7 @@
               {{
                 router_firewall_snapshot_with_fixtures.result
                 | regex_findall(
-                    "firewall[.]@rule\\[[0-9]+\\][.]name='"
+                    "firewall[.]@rule\[[0-9]+\][.]name='"
                     ~ router_firewall_snapshot_fallback_rule ~ "'"
                   )
                 | to_nice_json
