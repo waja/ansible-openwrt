@@ -2408,35 +2408,49 @@
           ansible.builtin.set_fact:
             router_firewall_snapshot_fallback_zone_ref: >-
               {{
-                router_firewall_snapshot_with_fixtures.result.split('\n')
-                | select(
-                    'search',
-                    "^firewall[.]@zone.*[.]name='"
+                router_firewall_snapshot_with_fixtures.result
+                | regex_findall(
+                    "firewall[.]@zone\\[[0-9]+\\][.]name='"
                     ~ router_firewall_snapshot_fallback_zone ~ "'"
                   )
-                | map('regex_replace', "[.]name=.*$", '')
                 | first
                 | default('')
+                | regex_replace("[.]name=.*$", '')
               }}
             router_firewall_snapshot_fallback_rule_ref: >-
               {{
-                router_firewall_snapshot_with_fixtures.result.split('\n')
-                | select(
-                    'search',
-                    "^firewall[.]@rule.*[.]name='"
+                router_firewall_snapshot_with_fixtures.result
+                | regex_findall(
+                    "firewall[.]@rule\\[[0-9]+\\][.]name='"
                     ~ router_firewall_snapshot_fallback_rule ~ "'"
                   )
-                | map('regex_replace', "[.]name=.*$", '')
                 | first
                 | default('')
+                | regex_replace("[.]name=.*$", '')
               }}
           changed_when: false
 
         - name: Verify positional references for anonymous snapshot fixtures
           ansible.builtin.assert:
             fail_msg: >-
-              Could not derive anonymous firewall references from UCI output:
-              {{ router_firewall_snapshot_with_fixtures.result | to_nice_json }}
+              Could not derive anonymous firewall references.
+              Matching UCI entries:
+              {{
+                router_firewall_snapshot_with_fixtures.result
+                | regex_findall(
+                    "firewall[.]@zone\\[[0-9]+\\][.]name='"
+                    ~ router_firewall_snapshot_fallback_zone ~ "'"
+                  )
+                | to_nice_json
+              }}
+              {{
+                router_firewall_snapshot_with_fixtures.result
+                | regex_findall(
+                    "firewall[.]@rule\\[[0-9]+\\][.]name='"
+                    ~ router_firewall_snapshot_fallback_rule ~ "'"
+                  )
+                | to_nice_json
+              }}
             that:
               - router_firewall_snapshot_fallback_zone_ref | length > 0
               - router_firewall_snapshot_fallback_rule_ref | length > 0
