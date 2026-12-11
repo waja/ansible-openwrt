@@ -1,0 +1,107 @@
+# roles/router_storage/tasks/apply_mount.yml
+---
+- name: Reset the mount result for this entry
+  ansible.builtin.set_fact:
+    router_storage_mount_apply:
+      changed: false
+
+- name: Refuse external mounts with pending fstab changes
+  ansible.builtin.raw: |
+    set -eu
+    pending="$(uci changes fstab)"
+    if [ -n "$pending" ]; then
+      echo "Refusing external mount changes: fstab has pending UCI changes" >&2
+      exit 1
+    fi
+  changed_when: false
+
+- name: Mount and persist external storage safely
+  block:
+    - name: Render external storage mount script
+      ansible.builtin.set_fact:
+        router_storage_mount_script: >-
+          {{ lookup('template', 'mounts/mount_verify.sh.j2') }}
+      vars:
+        router_storage_mount_uuid: "{{ item.uuid }}"
+        router_storage_mount_target: "{{ item.target | default('/opt') }}"
+        router_storage_mount_fstype: "{{ item.filesystem | default('ext4') }}"
+        router_storage_mount_probe_output: >-
+          {{
+            router_storage_mount_probe.results[
+              router_storage_mount_index
+            ].stdout
+            | replace('\r', '')
+          }}
+
+    - name: Allocate a private directory for the external storage script
+      ansible.builtin.raw: "umask 077 && mktemp -d /tmp/router-storage.XXXXXX"
+      register: router_storage_mount_script_dir_result
+      changed_when: false
+
+    - name: Store the private external storage script directory
+      ansible.builtin.set_fact:
+        router_storage_mount_script_dir: >-
+          {{ router_storage_mount_script_dir_result.stdout | trim }}
+
+    - name: Transfer and execute the external storage mount script
+      block:
+        - name: Prepare temporary external storage mount script
+          ansible.builtin.raw: >-
+            : > '{{ router_storage_mount_script_dir }}/mount.sh'
+          changed_when: false
+
+        - name: Transfer external storage mount script in short chunks
+          ansible.builtin.raw: >-
+            printf '%s' {{ router_storage_mount_script_chunk | quote }}
+            >> '{{ router_storage_mount_script_dir }}/mount.sh'
+          changed_when: false
+          loop: >-
+            {{ router_storage_mount_script | regex_findall('(?s).{1,800}') }}
+          loop_control:
+            loop_var: router_storage_mount_script_chunk
+            label: "script chunk"
+
+        - name: Mount and verify external storage
+          ansible.builtin.raw: |
+            script='{{ router_storage_mount_script_dir }}/mount.sh'
+            trap 'rm -f "$script"' 0
+            /bin/sh "$script"
+          register: router_storage_mount_apply
+          changed_when: "'changed=1' in router_storage_mount_apply.stdout"
+
+      always:
+        - name: Remove the private external storage script directory
+          ansible.builtin.raw: |
+            script_dir='{{ router_storage_mount_script_dir }}'
+            case "$script_dir" in
+              /tmp/router-storage.*) rm -rf -- "$script_dir" ;;
+              *) echo "Refusing to remove unexpected script directory" >&2
+                 exit 1 ;;
+            esac
+          changed_when: false
+
+    - name: Persist the verified external storage mount
+      ansible.builtin.include_tasks: persist_mount.yml
+
+  rescue:
+    - name: Roll back a newly created mount when persistence fails
+      ansible.builtin.raw: |
+        target='{{ item.target | default('/opt') }}'
+        if awk -v target="$target" '
+          $2 == target { found=1 }
+          END { exit !found }
+        ' /proc/mounts; then
+          umount "$target" && echo 'rolled_back=1'
+        fi
+      register: router_storage_mount_rollback
+      changed_when: "'rolled_back=1' in router_storage_mount_rollback.stdout"
+      when:
+        - router_storage_mount_apply is defined
+        - router_storage_mount_apply.changed | default(false)
+
+    - name: Report external mount application or persistence failure
+      ansible.builtin.fail:
+        msg: >-
+          Applying or persisting external mount {{ item.name }} failed.
+          A newly created runtime mount may still be active if rollback failed.
+          Check the warnings and current mount state before continuing.

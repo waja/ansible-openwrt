@@ -39,6 +39,503 @@
             router_storage_unsupported_failure
             == 'Reject unsupported layouts when root expansion is requested'
 
+    - name: Verify invalid external storage configuration is rejected
+      block:
+        - name: Run storage role with an invalid external storage UUID
+          ansible.builtin.include_role:
+            name: router_storage
+          vars:
+            router_storage_mounts:
+              - name: invalid
+                uuid: invalid
+
+        - name: Fail if invalid external storage configuration was accepted
+          ansible.builtin.fail:
+            msg: Invalid external storage UUID was accepted.
+      rescue:
+        - name: Confirm invalid external storage configuration was rejected
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name
+                == 'Validate external storage mount definitions'
+
+    - name: Verify unsupported external storage filesystems are rejected
+      block:
+        - name: Run storage role with an unsupported filesystem
+          ansible.builtin.include_role:
+            name: router_storage
+          vars:
+            router_storage_mounts:
+              - name: unsupported
+                uuid: 00000000-0000-0000-0000-000000000000
+                filesystem: xfs
+        - name: Fail if unsupported external storage filesystem was accepted
+          ansible.builtin.fail:
+            msg: Unsupported external storage filesystem was accepted.
+      rescue:
+        - name: Confirm unsupported external storage filesystem was rejected
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name
+                == 'Validate external storage mount definitions'
+
+    - name: Verify unsafe external storage targets are rejected
+      block:
+        - name: Run storage role with a root filesystem target
+          ansible.builtin.include_role:
+            name: router_storage
+          vars:
+            router_storage_mounts:
+              - name: unsafe
+                uuid: 00000000-0000-0000-0000-000000000000
+                target: /
+        - name: Fail if unsafe external storage target was accepted
+          ansible.builtin.fail:
+            msg: Unsafe external storage target was accepted.
+      rescue:
+        - name: Confirm unsafe external storage target was rejected
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name
+                == 'Validate external storage mount definitions'
+
+    - name: Verify descendants of protected paths are rejected
+      block:
+        - name: Run storage role with an overlay descendant target
+          ansible.builtin.include_role:
+            name: router_storage
+          vars:
+            router_storage_mounts:
+              - name: unsafe_overlay
+                uuid: 00000000-0000-0000-0000-000000000000
+                target: /overlay/data
+        - name: Fail if protected descendant target was accepted
+          ansible.builtin.fail:
+            msg: Protected descendant target was accepted.
+      rescue:
+        - name: Confirm protected descendant target was rejected
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name
+                == 'Validate external storage mount definitions'
+
+    - name: Verify FAT volume identifiers pass validation
+      block:
+        - name: Run storage role with a FAT volume identifier
+          ansible.builtin.include_role:
+            name: router_storage
+          vars:
+            router_storage_mounts:
+              - name: fat_volume
+                uuid: 1234-ABCD
+                filesystem: vfat
+        - name: Fail if FAT volume identifier reached mount processing
+          ansible.builtin.fail:
+            msg: FAT volume identifier was not rejected by the probe.
+      rescue:
+        - name: Confirm FAT volume identifier passed validation
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name
+                == 'Check external storage UUID and filesystem'
+
+    - name: Verify exFAT volume identifiers pass validation
+      block:
+        - name: Run storage role with an exFAT volume identifier
+          ansible.builtin.include_role:
+            name: router_storage
+          vars:
+            router_storage_mounts:
+              - name: exfat_volume
+                uuid: 5EAC-6F27
+                filesystem: exfat
+        - name: Fail if exFAT volume identifier reached mount processing
+          ansible.builtin.fail:
+            msg: exFAT volume identifier was not rejected by the probe.
+      rescue:
+        - name: Confirm exFAT volume identifier passed validation
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name
+                == 'Check external storage UUID and filesystem'
+
+    - name: Verify duplicate external storage UUIDs are rejected
+      block:
+        - name: Run storage role with duplicate external storage UUIDs
+          ansible.builtin.include_role:
+            name: router_storage
+          vars:
+            router_storage_mounts:
+              - name: first
+                uuid: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+              - name: second
+                uuid: AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE
+                target: /mnt/second
+        - name: Fail if duplicate external storage UUIDs were accepted
+          ansible.builtin.fail:
+            msg: Duplicate external storage UUIDs were accepted.
+      rescue:
+        - name: Confirm duplicate external storage UUIDs were rejected
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name
+                == 'Reject duplicate external storage mount identifiers'
+
+    - name: Verify nested external storage targets are rejected
+      block:
+        - name: Run storage role with nested external storage targets
+          ansible.builtin.include_role:
+            name: router_storage
+          vars:
+            router_storage_mounts:
+              - name: parent
+                uuid: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+                target: /mnt/data
+              - name: child
+                uuid: bbbbbbbb-cccc-dddd-eeee-ffffffffffff
+                target: /mnt/data/cache
+        - name: Fail if nested external storage targets were accepted
+          ansible.builtin.fail:
+            msg: Nested external storage targets were accepted.
+      rescue:
+        - name: Confirm nested targets were rejected
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name
+                == 'Reject nested external storage mount targets'
+
+    - name: Create the fake block command directory
+      community.openwrt.file:
+        path: /tmp/router-storage-molecule-bin
+        state: directory
+        mode: '0755'
+
+    - name: Create a fake block info command for UUID parser coverage
+      community.openwrt.copy:
+        dest: /tmp/router-storage-molecule-bin/block
+        mode: '0755'
+        content: |
+          #!/bin/sh
+          printf '%s: UUID="%s" LABEL="%s" TYPE="%s"\n' \
+            /dev/sda1 aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee \
+            'backup UUID=bad TYPE="vfat"' ext4
+
+    - name: Create a fake UCI command with global and swap fstab sections
+      community.openwrt.copy:
+        dest: /tmp/router-storage-molecule-bin/uci
+        mode: '0755'
+        content: |
+          #!/bin/sh
+          case "$*" in
+            "-q show fstab")
+              case "$ROUTER_STORAGE_MOLECULE_MODE" in
+                name-conflict)
+                  printf '%s\n' \
+                    "fstab.router_storage_dynamic=mount" \
+                    "fstab.router_storage_dynamic.uuid='aaaaaaaa-bbbb-" \
+                    "cccc-dddd-eeeeeeeeeeee'" \
+                    "fstab.router_storage_dynamic.target='/mnt/old'"
+                  ;;
+                uuid-conflict)
+                  printf '%s\n' \
+                    "fstab.existing=mount" \
+                    "fstab.existing.uuid='bbbbbbbb-cccc-dddd-" \
+                    "eeee-ffffffffffff'" \
+                    "fstab.existing.target='/mnt/other'"
+                  ;;
+                target-conflict)
+                  printf '%s\n' \
+                    "fstab.existing=mount" \
+                    "fstab.existing.uuid='cccccccc-dddd-eeee-" \
+                    "ffff-000000000000'" \
+                    "fstab.existing.target='/mnt/dynamic/" \
+                    "cache'"
+                  ;;
+                *)
+                  printf '%s\n' "fstab.global=global" \
+                    "fstab.global.enabled='1'" \
+                    "fstab.swap=swap" \
+                    "fstab.swap.enabled='1'"
+                  ;;
+              esac
+              ;;
+            "-q get fstab.global")
+              echo global
+              ;;
+            "-q get fstab.swap")
+              echo swap
+              ;;
+            "-q get fstab.router_storage_dynamic")
+              [ "$ROUTER_STORAGE_MOLECULE_MODE" = name-conflict ] || exit 1
+              echo mount
+              ;;
+            "-q get fstab.router_storage_dynamic.uuid")
+              echo aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+              ;;
+            "-q get fstab.router_storage_dynamic.target")
+              echo /mnt/old
+              ;;
+            "-q get fstab.existing")
+              case "$ROUTER_STORAGE_MOLECULE_MODE" in
+                uuid-conflict|target-conflict) echo mount ;;
+                *) exit 1 ;;
+              esac
+              ;;
+            "-q get fstab.existing.enabled")
+              echo 1
+              ;;
+            "-q get fstab.existing.uuid")
+              if [ "$ROUTER_STORAGE_MOLECULE_MODE" = uuid-conflict ]; then
+                echo bbbbbbbb-cccc-dddd-eeee-ffffffffffff
+              else
+                echo cccccccc-dddd-eeee-ffff-000000000000
+              fi
+              ;;
+            "-q get fstab.existing.target")
+              if [ "$ROUTER_STORAGE_MOLECULE_MODE" = target-conflict ]; then
+                echo /mnt/dynamic/cache
+              else
+                echo /mnt/other
+              fi
+              ;;
+            *)
+              exit 1
+              ;;
+          esac
+
+    - name: Render the fstab conflict check script
+      community.openwrt.copy:
+        dest: /tmp/router-storage-check-conflicts.sh
+        mode: '0755'
+        content: |
+          {{
+            lookup(
+              'template',
+              playbook_dir ~
+              '/../../../roles/router_storage/templates/' ~
+              'mounts/check_conflicts.sh.j2'
+            )
+          }}
+      vars:
+        router_storage_mount_name: molecule_conflict_check
+        router_storage_mount_uuid: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+        router_storage_mount_target: /mnt/molecule
+        router_storage_mount_probe_output: device=/dev/sda1
+
+    - name: Verify global and swap fstab sections do not conflict with mounts
+      ansible.builtin.raw: |
+        export PATH=/tmp/router-storage-molecule-bin:$PATH
+        echo '=== Rendered fstab conflict check script ==='
+        cat /tmp/router-storage-check-conflicts.sh || true
+        echo '=== Shell syntax validation ==='
+        sh -n /tmp/router-storage-check-conflicts.sh
+        /tmp/router-storage-check-conflicts.sh
+      changed_when: false
+
+    - name: Verify configured mount values are used for fstab conflict checks
+      ansible.builtin.raw: |
+        set -eu
+        export PATH=/tmp/router-storage-molecule-bin:$PATH
+        for mode in name-conflict uuid-conflict target-conflict; do
+          export ROUTER_STORAGE_MOLECULE_MODE="$mode"
+          if (
+            {{
+              lookup(
+                'template',
+                playbook_dir ~
+                '/../../../roles/router_storage/templates/' ~
+            'mounts/check_conflicts.sh.j2'
+              )
+            }}
+          ) >/tmp/router-storage-conflict-check.out 2>&1; then
+            echo "Conflict mode $mode was not rejected" >&2
+            exit 1
+          fi
+          case "$mode" in
+            name-conflict)
+              expected='Managed fstab section router_storage_dynamic'
+              expected="$expected refers to a different UUID"
+              ;;
+            *)
+              expected='External mount conflicts with existing fstab section'
+              expected="$expected existing"
+              ;;
+          esac
+          grep -F "$expected" /tmp/router-storage-conflict-check.out >/dev/null
+        done
+        rm -f /tmp/router-storage-conflict-check.out
+        unset ROUTER_STORAGE_MOLECULE_MODE
+      changed_when: false
+      vars:
+        router_storage_mount_name: dynamic
+        router_storage_mount_uuid: bbbbbbbb-cccc-dddd-eeee-ffffffffffff
+        router_storage_mount_target: /mnt/dynamic
+        router_storage_mount_probe_output: device=/dev/sdb1
+
+    - name: Probe a UUID without matching UUID text embedded in a label
+      ansible.builtin.raw: |
+        export PATH=/tmp/router-storage-molecule-bin:$PATH
+        {{
+          lookup(
+            'template',
+            playbook_dir ~
+            '/../../../roles/router_storage/templates/mounts/probe_uuid.sh.j2'
+          )
+        }}
+      register: router_storage_uuid_parser_probe
+      changed_when: false
+      vars:
+        item:
+          name: molecule_uuid_parser
+          uuid: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+          filesystem: ext4
+
+    - name: Verify the UUID parser selected the actual block metadata field
+      ansible.builtin.assert:
+        that:
+          - "'device=/dev/sda1' in router_storage_uuid_parser_probe.stdout"
+
+    - name: Persist a mocked external filesystem mount
+      ansible.builtin.include_tasks: >-
+        {{ playbook_dir }}/../../../roles/router_storage/tasks/persist_mount.yml
+      vars:
+        item:
+          name: molecule
+          uuid: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+          target: /mnt/molecule
+          filesystem: ext4
+          options: ''
+
+    - name: Read the mocked external mount fstab section
+      community.openwrt.uci:
+        command: show
+        config: fstab
+      register: router_storage_molecule_fstab_first
+      changed_when: false
+
+    - name: Verify the persistent mount section matches the probed device
+      ansible.builtin.assert:
+        that:
+          - >-
+            "fstab.router_storage_molecule=mount"
+            in router_storage_molecule_fstab_first.result
+          - >-
+            "fstab.router_storage_molecule.uuid='"
+            ~ "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'"
+            in router_storage_molecule_fstab_first.result
+          - >-
+            "fstab.router_storage_molecule.target='/mnt/molecule'"
+            in router_storage_molecule_fstab_first.result
+          - >-
+            "fstab.router_storage_molecule.fstype='ext4'"
+            in router_storage_molecule_fstab_first.result
+          - >-
+            "fstab.router_storage_molecule.enabled='1'"
+            in router_storage_molecule_fstab_first.result
+
+    - name: Verify the first external mount persistence is committed
+      ansible.builtin.raw: |
+        test -z "$(uci changes fstab)" || {
+          echo "Uncommitted fstab changes remain"
+          exit 1
+        }
+        grep -F "option uuid 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'" \
+          /etc/config/fstab || exit 1
+        grep -F "option target '/mnt/molecule'" /etc/config/fstab || exit 1
+        grep -F "option enabled '1'" /etc/config/fstab || exit 1
+      changed_when: false
+
+    - name: Reapply the mocked external mount persistence
+      ansible.builtin.include_tasks: >-
+        {{ playbook_dir }}/../../../roles/router_storage/tasks/persist_mount.yml
+      vars:
+        item:
+          name: molecule
+          uuid: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+          target: /mnt/molecule
+          filesystem: ext4
+          options: ''
+
+    - name: Read the external mount fstab section after reapplication
+      community.openwrt.uci:
+        command: show
+        config: fstab
+      register: router_storage_molecule_fstab_second
+      changed_when: false
+
+    - name: Verify reapplication keeps one unchanged persistent mount section
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_storage_molecule_fstab_second.result
+            | regex_findall('(?m)^fstab[.]router_storage_molecule=mount$')
+            | length == 1
+          - >-
+            router_storage_molecule_fstab_second.result
+            == router_storage_molecule_fstab_first.result
+
+    - name: Verify external mount persistence remains committed after reapply
+      ansible.builtin.raw: |
+        test -z "$(uci changes fstab)" || {
+          echo "Uncommitted fstab changes remain"
+          exit 1
+        }
+        grep -F "option uuid 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'" \
+          /etc/config/fstab || exit 1
+        grep -F "option target '/mnt/molecule'" /etc/config/fstab || exit 1
+        grep -F "option enabled '1'" /etc/config/fstab || exit 1
+      changed_when: false
+
+    - name: Verify unsupported mount options are rejected before package changes
+      block:
+        - name: Attempt to configure an unsupported automatic mount option
+          ansible.builtin.include_role:
+            name: router_storage
+          vars:
+            router_storage_mounts:
+              - name: unsupported_auto
+                uuid: 00000000-0000-0000-0000-000000000000
+                options: rw,auto
+        - name: Fail if unsupported automatic mount option was accepted
+          ansible.builtin.fail:
+            msg: Unsupported auto mount option was accepted.
+      rescue:
+        - name: Confirm unsupported mount option was rejected in preflight
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name
+                == 'Validate external storage mount definitions'
+
+    - name: Verify defaults cannot be mixed with explicit mount options
+      block:
+        - name: Attempt to configure defaults with rw
+          ansible.builtin.include_role:
+            name: router_storage
+          vars:
+            router_storage_mounts:
+              - name: defaults_option
+                uuid: 00000000-0000-0000-0000-000000000000
+                options: defaults,rw
+        - name: Fail if mixed defaults option was accepted
+          ansible.builtin.fail:
+            msg: Mixed defaults mount option was accepted.
+      rescue:
+        - name: Confirm mixed defaults option was rejected in preflight
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name
+                == 'Validate external storage mount definitions'
+
     - name: Apply router system role
       ansible.builtin.include_role:
         name: router_system
@@ -308,6 +805,7 @@
               'busybox', 'openwrt-keyring', 'snmpd',
               'xinetd', 'kmod-tun', 'tailscale'
             ]
+
 
     - name: Create obsolete SNMP configuration for the cleanup test
       community.openwrt.file:

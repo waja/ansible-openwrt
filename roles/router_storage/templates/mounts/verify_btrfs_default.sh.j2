@@ -1,0 +1,42 @@
+verify_btrfs_default_subvolume() {
+  target="$1"
+  command -v btrfs >/dev/null 2>&1 || {
+    echo "Cannot verify Btrfs default subvolume: btrfs-progs is unavailable" >&2
+    return 1
+  }
+  target_inode="$(stat -c '%i' "$target")" || {
+    echo "Unable to identify the Btrfs mount root at $target" >&2
+    return 1
+  }
+  [ "$target_inode" = 256 ] || {
+    echo "Btrfs mount target $target is not a subvolume root" >&2
+    return 1
+  }
+  mounted_subvolume_id="$(btrfs inspect-internal rootid "$target")" || {
+    echo "Unable to identify the mounted Btrfs subvolume at $target" >&2
+    return 1
+  }
+  default_output="$(btrfs subvolume get-default "$target")" || {
+    echo "Unable to identify the Btrfs default subvolume at $target" >&2
+    return 1
+  }
+  default_subvolume_id="$(printf '%s\n' "$default_output" |
+    sed -n 's/^ID \([0-9][0-9]*\) .*/\1/p')"
+  case "$mounted_subvolume_id" in
+    ''|*[!0-9]*)
+      echo "Unable to parse mounted Btrfs subvolume ID at $target" >&2
+      return 1
+      ;;
+  esac
+  case "$default_subvolume_id" in
+    ''|*[!0-9]*)
+      echo "Unable to parse Btrfs default subvolume ID at $target" >&2
+      return 1
+      ;;
+  esac
+  [ "$mounted_subvolume_id" = "$default_subvolume_id" ] || {
+    echo "Btrfs mount at $target uses subvolume ID $mounted_subvolume_id," \
+      "but the default subvolume is ID $default_subvolume_id" >&2
+    return 1
+  }
+}

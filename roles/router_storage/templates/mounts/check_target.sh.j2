@@ -1,0 +1,124 @@
+set -eu
+{% include 'mounts/verify_btrfs_default.sh.j2' %}
+
+target='{{ router_storage_mount_target }}'
+probe_output='{{ router_storage_mount_probe_output }}'
+device="$(printf '%s\n' "$probe_output" | sed -n 's/^device=//p')"
+expected_fstype="{{ router_storage_mount_fstype }}"
+device_identity() {
+  stat -c '%t:%T' "$1" 2>/dev/null
+}
+mount_root() {
+  awk -v target="$1" \
+    '$5 == target { root=$4 } END { print root }' /proc/self/mountinfo
+}
+mount_root_matches() {
+  case "$expected_fstype" in
+    btrfs) verify_btrfs_default_subvolume "$target" ;;
+    *)
+      case "$1" in
+        /) return 0 ;;
+        *) return 1 ;;
+      esac
+      ;;
+  esac
+}
+existing_target="$(awk -v target="$target" \
+  '$2 == target {print $1 "|" $3}' /proc/mounts)"
+matching_existing_target=false
+if [ -n "$existing_target" ]; then
+  existing_source="$(printf '%s\n' "$existing_target" | cut -d '|' -f 1)"
+  existing_fstype="$(printf '%s\n' "$existing_target" | cut -d '|' -f 2)"
+  existing_root="$(mount_root "$target")"
+  requested_identity="$(device_identity "$device")"
+  existing_identity="$(device_identity "$existing_source" || true)"
+  if [ -n "$requested_identity" ] &&
+    [ "$existing_identity" = "$requested_identity" ] &&
+    [ "$existing_fstype" = "$expected_fstype" ]; then
+    mount_root_matches "$existing_root" || {
+      echo "Mount target $target is not mounted from the" \
+        "filesystem root" >&2
+      exit 1
+    }
+    matching_existing_target=true
+  fi
+fi
+target_parent="$target"
+while [ "$target_parent" != "/" ]; do
+  if [ -L "$target_parent" ]; then
+    echo "Mount target path contains symbolic link $target_parent" >&2
+    exit 1
+  fi
+  if [ -d "$target_parent" ] && ! {
+    [ "$target_parent" = "$target" ] &&
+      [ "$matching_existing_target" = true ]
+  }; then
+    owner_mode="$(stat -c '%u %a' "$target_parent")"
+    set -- $owner_mode
+    mode_value="$(printf '%s' "$2" | sed 's/^0*//')"
+    mode_value="${mode_value:-0}"
+    mode_number=$((0$mode_value))
+    if [ $((mode_number & 18)) -ne 0 ]; then
+      echo "Mount target ancestor $target_parent is group/world writable" >&2
+      exit 1
+    fi
+    [ "$1" = 0 ] || {
+      echo "Mount target ancestor $target_parent is not root-owned" >&2
+      exit 1
+    }
+  fi
+  target_parent="${target_parent%/*}"
+  [ -n "$target_parent" ] || target_parent="/"
+done
+if [ -e "$target" ] && [ ! -d "$target" ]; then
+  echo "Mount target $target exists and is not a directory" >&2
+  exit 1
+fi
+existing_target="$(awk -v target="$target" \
+  '$2 == target {print $1 "|" $3}' /proc/mounts)"
+if [ -n "$existing_target" ]; then
+  existing_source="$(printf '%s\n' "$existing_target" | cut -d '|' -f 1)"
+  existing_fstype="$(printf '%s\n' "$existing_target" | cut -d '|' -f 2)"
+  existing_root="$(mount_root "$target")"
+  mount_root_matches "$existing_root" || {
+    echo "Mount target $target is not mounted from the filesystem root" >&2
+    exit 1
+  }
+  requested_identity="$(device_identity "$device")"
+  existing_identity="$(device_identity "$existing_source" || true)"
+  [ -n "$requested_identity" ] &&
+    [ "$existing_identity" = "$requested_identity" ] &&
+    [ "$existing_fstype" = "$expected_fstype" ] || {
+    echo "Mount target $target is already used by" \
+      "$existing_source ($existing_fstype)" >&2
+    exit 1
+  }
+else
+  requested_identity="$(device_identity "$device")"
+  existing_device_mount=""
+  while read -r mounted_source mounted_target rest; do
+    mounted_identity="$(device_identity "$mounted_source" || true)"
+    if [ -n "$requested_identity" ] &&
+      [ "$mounted_identity" = "$requested_identity" ]; then
+      existing_device_mount="$mounted_target"
+      break
+    fi
+  done < /proc/mounts
+  [ -z "$existing_device_mount" ] || {
+    echo "Device $device is already mounted at $existing_device_mount" >&2
+    exit 1
+  }
+  if [ -e "$target" ]; then
+    target_contents="$(find "$target" -mindepth 1 -maxdepth 1 -print)" || {
+      echo "Unable to inspect mount target $target" >&2
+      exit 1
+    }
+  else
+    target_contents=""
+  fi
+  if [ -n "$target_contents" ]; then
+    echo "Mount target $target is not empty; refusing to" \
+      "hide existing data" >&2
+    exit 1
+  fi
+fi
