@@ -315,7 +315,7 @@
       community.openwrt.copy:
         dest: /tmp/router-storage-check-conflicts.sh
         mode: '0755'
-        content: >-
+        content: |
           {{
             lookup(
               'template',
