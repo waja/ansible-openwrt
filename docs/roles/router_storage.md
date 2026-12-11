@@ -74,8 +74,7 @@ Do not run expansion against a production router without a verified
 backup and a maintenance window. The first implementation is intended
 for disposable x86/64 test VMs. The official procedure and its limitations
 are documented at
-[OpenWrt: Expanding root partition and filesystem]\
-(https://openwrt.org/docs/guide-user/advanced/expand_root).
+[OpenWrt: Expanding root partition and filesystem][openwrt-expand-root].
 
 ## Root expansion limitations
 
@@ -112,9 +111,9 @@ active. For VFAT and exFAT, use four-digit permission masks such as
 `umask=0022`; the verifier accounts for `umask` being reported as `fmask`
 and `dmask` by the kernel. It also accounts for known representations and
 defaults, including ext4 `commit=5` and ext4 `nodiscard`. This is not a
-universal interpreter for all Linux mount options: options whose effective representation differs from
-the requested value may be rejected unless the verifier explicitly handles
-them.
+universal interpreter for all Linux mount options: options whose effective
+representation differs from the requested value may be rejected unless the
+verifier explicitly handles them.
 
 For example, the MikroTik hEX S needs its MediaTek MMC driver in addition
 to the filesystem support managed by the role:
@@ -210,3 +209,5 @@ the cause. Do not run this role concurrently against the same router. Stop
 services that write to a target during its initial mount: a separate process
 could otherwise populate the target between the emptiness check and the
 mount operation.
+
+[openwrt-expand-root]: https://openwrt.org/docs/guide-user/advanced/expand_root
