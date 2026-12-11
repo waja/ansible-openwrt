@@ -19,21 +19,24 @@ normalize_target() {
   '
 }
 lower() { printf '%s\n' "$1" | tr 'A-Z' 'a-z'; }
-targets_overlap() {
-  first="$1"
-  second="$2"
-  [ -n "$first" ] && [ -n "$second" ] || return 1
-  [ "$first" = "$second" ] && return 0
-  [ "$first" = "/" ] && return 0
-  [ "$second" = "/" ] && return 0
-  case "$first" in "$second"/*) return 0 ;; esac
-  case "$second" in "$first"/*) return 0 ;; esac
-  return 1
+{% include 'mounts/target_overlap.sh.j2' %}
+resolve_target() {
+  normalized="$(normalize_target "$1")"
+  candidate="$normalized"
+  suffix=""
+  while [ ! -e "$candidate" ] && [ "$candidate" != "/" ]; do
+    suffix="/${candidate##*/}$suffix"
+    candidate="${candidate%/*}"
+    [ -n "$candidate" ] || candidate="/"
+  done
+  resolved="$(readlink -f "$candidate" 2>/dev/null || true)"
+  [ -n "$resolved" ] || resolved="$candidate"
+  normalize_target "$resolved$suffix"
 }
 name='router_storage_{{ router_storage_mount_name }}'
 uuid="$(lower '{{ router_storage_mount_uuid }}')"
 target='{{ router_storage_mount_target }}'
-target_normalized="$(normalize_target "$target")"
+target_normalized="$(resolve_target "$target")"
 probe_output='{{ router_storage_mount_probe_output }}'
 device="$(printf '%s\n' "$probe_output" | sed -n 's/^device=//p')"
 block_info="$(block info)"
@@ -108,10 +111,8 @@ for section in $sections; do
   if [ -n "$section_target" ]; then
     section_target_normalized="$(normalize_target "$section_target")"
   fi
-  if [ -n "$section_target" ] && [ -e "$section_target" ]; then
-    resolved_target="$(readlink -f "$section_target" 2>/dev/null || true)"
-    [ -z "$resolved_target" ] ||
-      section_target_normalized="$resolved_target"
+  if [ -n "$section_target" ]; then
+    section_target_normalized="$(resolve_target "$section_target")"
   fi
   section_device="$(uci -q get "fstab.$section.device" 2>/dev/null || true)"
   requested_device_identity="$(stat -c '%t:%T' "$device" 2>/dev/null || true)"
