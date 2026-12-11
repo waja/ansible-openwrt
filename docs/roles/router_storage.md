@@ -123,6 +123,7 @@ to the filesystem support managed by the role:
         uuid: "00000000-0000-0000-0000-000000000000"
         target: /opt
         filesystem: ext4
+        options: "umask=0022"
         packages:
           - kmod-mmc-mtk
 
@@ -171,8 +172,8 @@ for installed programs, including the Tailscale manager use case in issue
 [#173](https://github.com/waja/ansible-openwrt/issues/173). A `noexec`
 mount would prevent those programs from running. UUIDs identify a filesystem
 but do not authenticate its contents. For removable media that is not fully
-trusted, explicitly consider `noexec,nosuid,nodev`; these options reduce
-risk but do not prevent all execution of untrusted content:
+trusted, explicitly consider `options: "noexec,nosuid,nodev"`; these options
+reduce risk but do not prevent all execution of untrusted content:
 `noexec` blocks direct execution, but an interpreter may still run a script
 from the filesystem. `nosuid` and `nodev` prevent set-user-ID bits and device
 nodes from being used from that filesystem.
