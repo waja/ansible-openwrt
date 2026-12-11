@@ -137,8 +137,8 @@ for section in $sections; do
     [ "$label_conflict" = true ] ||
     targets_overlap "$section_target_normalized" "$target_normalized" ||
     [ "$section_device" = "$device" ] ||
-    { [ -n "$requested_device_identity" ] &&
-      [ "$section_device_identity" = "$requested_device_identity" ]; } ||
+    ( [ -n "$requested_device_identity" ] &&
+      [ "$section_device_identity" = "$requested_device_identity" ] ) ||
     [ "$section_device_name" = "$device_name" ] ||
     [ "$(lower "$section_device")" = "uuid=$uuid" ]; then
     echo "External mount conflicts with existing fstab section $section" >&2
