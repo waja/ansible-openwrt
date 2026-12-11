@@ -107,9 +107,10 @@ router.
 Mount options are optional; when omitted, no additional filesystem options
 are passed. When specified, the role checks the effective options reported
 by `/proc/mounts` and fails if it cannot verify that a requested option is
-active. The verifier accounts for known representations and defaults,
-including ext4 `commit=5`, ext4 `nodiscard`, and `umask` reported as `fmask`
-and `dmask` by VFAT and exFAT. This is not a universal interpreter for all
+active. For VFAT and exFAT, use four-digit permission masks such as
+`umask=0022`; the verifier accounts for `umask` being reported as `fmask`
+and `dmask` by the kernel. It also accounts for known representations and
+defaults, including ext4 `commit=5` and ext4 `nodiscard`. This is not a universal interpreter for all
 Linux mount options: options whose effective representation differs from
 the requested value may be rejected unless the verifier explicitly handles
 them.
@@ -151,7 +152,10 @@ Replace `<name>` with the entry's configured name. The role deliberately
 does not automatically delete sections for entries that are no longer
 declared, so unrelated or temporarily omitted configuration is preserved.
 
-Existing fstab sections are preserved. A conflicting UUID or target,
+Existing fstab sections are preserved. Conflict checks cover enabled
+fstab entries; runtime-only ancestor mounts that are not represented in
+fstab must be checked separately before applying a new mount. A conflicting
+UUID or target,
 a non-mount section using the managed name, an already-mounted device at
 another target, a conflicting mount at or overlapping the target, or a non-empty target
 directory when a new mount must be created causes a clear failure. An
