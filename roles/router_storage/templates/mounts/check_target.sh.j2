@@ -23,7 +23,8 @@ mount_root_matches() {
       ;;
   esac
 }
-existing_target="$(awk -v target="$target" '$2 == target {print $1 "|" $3}' /proc/mounts)"
+existing_target="$(awk -v target="$target" \
+  '$2 == target {print $1 "|" $3}' /proc/mounts)"
 matching_existing_target=false
 if [ -n "$existing_target" ]; then
   existing_source="$(printf '%s\n' "$existing_target" | cut -d '|' -f 1)"
