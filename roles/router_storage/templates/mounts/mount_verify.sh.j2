@@ -1,5 +1,6 @@
 set -eu
 {% include 'mounts/verify_btrfs_default.sh.j2' %}
+
 uuid="$(printf '%s' '{{ router_storage_mount_uuid }}' | tr 'A-Z' 'a-z')"
 target='{{ router_storage_mount_target }}'
 expected_fstype="{{ router_storage_mount_fstype }}"
@@ -193,6 +194,7 @@ if [ -n "$requested_options" ]; then
       ;;
   esac
   {% include 'mounts/verify_options.sh.j2' %}
+
   verify_mount_options "$expected_fstype" "$requested_options" \
     "$effective_options" "$target" "$ext4_effective_options"
 fi
