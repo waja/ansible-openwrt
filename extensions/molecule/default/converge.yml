@@ -443,19 +443,15 @@
       changed_when: false
 
     - name: Reapply the mocked external mount persistence
-      community.openwrt.uci:
-        command: section
-        config: fstab
-        type: mount
-        name: router_storage_molecule
-        value:
+      ansible.builtin.include_tasks: >-
+        {{ playbook_dir }}/../../../roles/router_storage/tasks/persist_mount.yml
+      vars:
+        item:
+          name: molecule
           uuid: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
           target: /mnt/molecule
-          fstype: ext4
+          filesystem: ext4
           options: ''
-          enabled: '1'
-        replace: true
-        autocommit: true
 
     - name: Read the external mount fstab section after reapplication
       community.openwrt.uci:
