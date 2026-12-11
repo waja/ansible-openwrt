@@ -311,23 +311,31 @@
               ;;
           esac
 
-    - name: Verify global and swap fstab sections do not conflict with mounts
-      ansible.builtin.raw: |
-        export PATH=/tmp/router-storage-molecule-bin:$PATH
-        {{
-          lookup(
-            'template',
-            playbook_dir ~
-            '/../../../roles/router_storage/templates/' ~
-            'mounts/check_conflicts.sh.j2'
-          )
-        }}
-      changed_when: false
+    - name: Render the fstab conflict check script
+      community.openwrt.copy:
+        dest: /tmp/router-storage-check-conflicts.sh
+        mode: '0755'
+        content: >-
+          {{
+            lookup(
+              'template',
+              playbook_dir ~
+              '/../../../roles/router_storage/templates/' ~
+              'mounts/check_conflicts.sh.j2'
+            )
+          }}
       vars:
         router_storage_mount_name: molecule_conflict_check
         router_storage_mount_uuid: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
         router_storage_mount_target: /mnt/molecule
         router_storage_mount_probe_output: device=/dev/sda1
+
+    - name: Verify global and swap fstab sections do not conflict with mounts
+      ansible.builtin.raw: |
+        export PATH=/tmp/router-storage-molecule-bin:$PATH
+        sh -n /tmp/router-storage-check-conflicts.sh
+        /tmp/router-storage-check-conflicts.sh
+      changed_when: false
 
     - name: Verify configured mount values are used for fstab conflict checks
       ansible.builtin.raw: |
