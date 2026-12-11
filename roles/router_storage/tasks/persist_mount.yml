@@ -18,8 +18,22 @@
 - name: Commit pending external storage mount changes
   ansible.builtin.raw: |
     set -eu
-    if [ -n "$(uci changes fstab)" ]; then
+    section='fstab.router_storage_{{ item.name }}'
+    committed=0
+    cleanup() {
+      status=$?
+      trap - 0
+      if [ "$status" -ne 0 ] && [ "$committed" -eq 0 ]; then
+        uci revert "$section" || true
+      fi
+      exit "$status"
+    }
+    trap cleanup 0
+
+    pending="$(uci changes fstab)"
+    if [ -n "$pending" ]; then
       uci commit fstab
+      committed=1
       echo committed=1
     fi
   register: router_storage_mount_commit
