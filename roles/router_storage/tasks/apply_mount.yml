@@ -4,7 +4,8 @@
   block:
     - name: Render external storage mount script
       ansible.builtin.set_fact:
-        router_storage_mount_script: "{{ lookup('template', 'mounts/mount_verify.sh.j2') }}"
+        router_storage_mount_script: >-
+          {{ lookup('template', 'mounts/mount_verify.sh.j2') }}
       vars:
         router_storage_mount_uuid: "{{ item.uuid }}"
         router_storage_mount_target: "{{ item.target | default('/opt') }}"
