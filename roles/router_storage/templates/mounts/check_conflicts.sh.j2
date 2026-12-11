@@ -21,16 +21,20 @@ normalize_target() {
 lower() { printf '%s\n' "$1" | tr 'A-Z' 'a-z'; }
 {% include 'mounts/target_overlap.sh.j2' %}
 resolve_target() {
-  normalized="$(normalize_target "$1")"
-  candidate="$normalized"
+  candidate="$1"
   suffix=""
-  while [ ! -e "$candidate" ] && [ "$candidate" != "/" ]; do
+  while [ ! -e "$candidate" ] && [ ! -L "$candidate" ] &&
+    [ "$candidate" != "/" ]; do
     suffix="/${candidate##*/}$suffix"
     candidate="${candidate%/*}"
     [ -n "$candidate" ] || candidate="/"
   done
   resolved="$(readlink -f "$candidate" 2>/dev/null || true)"
-  [ -n "$resolved" ] || resolved="$candidate"
+  if [ -L "$candidate" ] && [ -z "$resolved" ]; then
+    echo "Unable to resolve symbolic-link mount target $candidate" >&2
+    return 1
+  fi
+  [ -n "$resolved" ] || resolved="$(normalize_target "$candidate")"
   normalize_target "$resolved$suffix"
 }
 name='router_storage_{{ router_storage_mount_name }}'
