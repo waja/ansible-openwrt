@@ -318,7 +318,8 @@
           lookup(
             'template',
             playbook_dir ~
-            '/../../../roles/router_storage/templates/mounts/check_conflicts.sh.j2'
+            '/../../../roles/router_storage/templates/' ~
+            'mounts/check_conflicts.sh.j2'
           )
         }}
       changed_when: false
@@ -339,7 +340,8 @@
               lookup(
                 'template',
                 playbook_dir ~
-                '/../../../roles/router_storage/templates/mounts/check_conflicts.sh.j2'
+                '/../../../roles/router_storage/templates/' ~
+            'mounts/check_conflicts.sh.j2'
               )
             }}
           ) >/tmp/router-storage-conflict-check.out 2>&1; then
