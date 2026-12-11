@@ -47,7 +47,8 @@ trap 'if [ "$changed" -eq 1 ] && [ "$verified_ok" -eq 0 ]; then
   umount "$target" || echo "WARNING: unable to roll back $target" >&2
 fi' EXIT
 
-existing_target="$(awk -v target="$target" '$2 == target {print $1 "|" $3}' /proc/mounts)"
+existing_target="$(awk -v target="$target" \
+  '$2 == target {print $1 "|" $3}' /proc/mounts)"
 matching_existing_target=false
 if [ -n "$existing_target" ]; then
   existing_source="$(printf '%s\n' "$existing_target" | cut -d '|' -f 1)"
@@ -192,7 +193,8 @@ if [ -n "$requested_options" ]; then
           grep -Fxq discard; then
         ext4_options_file="/proc/fs/ext4/${device##*/}/options"
         [ -r "$ext4_options_file" ] || {
-          echo "Unable to verify ext4 nodiscard: $ext4_options_file is unavailable" >&2
+          echo "Unable to verify ext4 nodiscard:" \
+            "$ext4_options_file is unavailable" >&2
           exit 1
         }
         ext4_effective_options="$(cat "$ext4_options_file")" || {
