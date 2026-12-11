@@ -13,10 +13,14 @@ mount_root() {
     /proc/self/mountinfo
 }
 mount_root_matches() {
-  case "$expected_fstype:$1" in
-    btrfs:/|btrfs:/@) verify_btrfs_default_subvolume "$target" ;;
-    *:/) return 0 ;;
-    *) return 1 ;;
+  case "$expected_fstype" in
+    btrfs) verify_btrfs_default_subvolume "$target" ;;
+    *)
+      case "$1" in
+        /) return 0 ;;
+        *) return 1 ;;
+      esac
+      ;;
   esac
 }
 existing_target="$(awk -v target="$target" '$2 == target {print $1 "|" $3}' /proc/mounts)"
