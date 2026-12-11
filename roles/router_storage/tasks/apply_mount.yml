@@ -80,8 +80,8 @@
             esac
           changed_when: false
 
-    - name: Persist the verified external storage mount
-  ansible.builtin.include_tasks: persist_mount.yml
+        - name: Persist the verified external storage mount
+          ansible.builtin.include_tasks: persist_mount.yml
 
   rescue:
     - name: Roll back a newly created mount when persistence fails
