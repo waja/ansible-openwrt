@@ -133,12 +133,16 @@ for section in $sections; do
   fi
   section_device_name="${section_device##*/}"
   device_name="${device##*/}"
+  device_identity_conflict=false
+  if [ -n "$requested_device_identity" ] &&
+    [ "$section_device_identity" = "$requested_device_identity" ]; then
+    device_identity_conflict=true
+  fi
   if [ "$section_uuid" = "$uuid" ] ||
     [ "$label_conflict" = true ] ||
     targets_overlap "$section_target_normalized" "$target_normalized" ||
     [ "$section_device" = "$device" ] ||
-    ( [ -n "$requested_device_identity" ] &&
-      [ "$section_device_identity" = "$requested_device_identity" ] ) ||
+    [ "$device_identity_conflict" = true ] ||
     [ "$section_device_name" = "$device_name" ] ||
     [ "$(lower "$section_device")" = "uuid=$uuid" ]; then
     echo "External mount conflicts with existing fstab section $section" >&2
