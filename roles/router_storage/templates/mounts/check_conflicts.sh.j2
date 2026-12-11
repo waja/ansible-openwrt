@@ -53,12 +53,11 @@ block_line="$(printf '%s\n' "$block_info" | awk -v uuid="$uuid" '
 ')"
 current_label="$(printf '%s\n' "$block_line" | awk '
   {
-    if (match($0, /LABEL="([^"\\]|\\.)*"/)) {
-      label = substr($0, RSTART, RLENGTH)
-      sub(/^LABEL="/, "", label)
-      sub(/"$/, "", label)
-      print label
-    }
+    start = index($0, "LABEL=\"")
+    if (!start) next
+    label = substr($0, start + 7)
+    sub(/\" (VERSION|MOUNT|TYPE)=.*/, "", label)
+    print label
   }
 ')"
 if uci -q get "fstab.$name" >/dev/null 2>&1; then
@@ -85,7 +84,8 @@ if uci -q get "fstab.$name" >/dev/null 2>&1; then
     echo "Managed fstab section $name refers to a different device" >&2
     exit 1
   fi
-  if [ -n "$current_target" ] && [ "$current_target" != "$target" ]; then
+  if [ -n "$current_target" ] &&
+    [ "$(normalize_target "$current_target")" != "$target_normalized" ]; then
     echo "Managed fstab section $name refers to a different target" >&2
     exit 1
   fi
