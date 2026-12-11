@@ -27,7 +27,9 @@
         router_storage_mount_fstype: "{{ item.filesystem | default('ext4') }}"
         router_storage_mount_probe_output: >-
           {{
-            router_storage_mount_probe.results[router_storage_mount_index].stdout
+            router_storage_mount_probe.results[
+              router_storage_mount_index
+            ].stdout
             | replace('\r', '')
           }}
 
