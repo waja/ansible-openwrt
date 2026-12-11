@@ -5,6 +5,16 @@
     router_storage_mount_apply:
       changed: false
 
+- name: Refuse external mounts with pending fstab changes
+  ansible.builtin.raw: |
+    set -eu
+    pending="$(uci changes fstab)"
+    if [ -n "$pending" ]; then
+      echo "Refusing external mount changes: fstab has pending UCI changes" >&2
+      exit 1
+    fi
+  changed_when: false
+
 - name: Mount and persist external storage safely
   block:
     - name: Render external storage mount script
@@ -81,7 +91,7 @@
           options: "{{ item.options | default('') }}"
           enabled: '1'
         replace: true
-        autocommit: true
+        autocommit: false
 
     - name: Commit pending external storage mount changes
       ansible.builtin.raw: |
