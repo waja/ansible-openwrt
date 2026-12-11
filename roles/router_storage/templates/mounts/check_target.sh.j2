@@ -35,7 +35,8 @@ if [ -n "$existing_target" ]; then
     [ "$existing_identity" = "$requested_identity" ] &&
     [ "$existing_fstype" = "$expected_fstype" ]; then
     mount_root_matches "$existing_root" || {
-      echo "Mount target $target is not mounted from the filesystem root" >&2
+      echo "Mount target $target is not mounted from the" \
+        "filesystem root" >&2
       exit 1
     }
     matching_existing_target=true
