@@ -9,8 +9,8 @@ device_identity() {
   stat -c '%t:%T' "$1" 2>/dev/null
 }
 mount_root() {
-  awk -v target="$1" '$5 == target { root=$4 } END { print root }' \
-    /proc/self/mountinfo
+  awk -v target="$1" \
+    '$5 == target { root=$4 } END { print root }' /proc/self/mountinfo
 }
 mount_root_matches() {
   case "$expected_fstype" in
