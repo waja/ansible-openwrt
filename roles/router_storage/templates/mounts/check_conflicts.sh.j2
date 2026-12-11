@@ -19,7 +19,7 @@ normalize_target() {
   '
 }
 lower() { printf '%s\n' "$1" | tr 'A-Z' 'a-z'; }
-{% include 'mounts/target_overlap.sh.j2' %}
+{% include 'target_overlap.sh.j2' %}
 resolve_target() {
   candidate="$1"
   suffix=""
