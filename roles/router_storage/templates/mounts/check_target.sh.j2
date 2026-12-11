@@ -1,5 +1,6 @@
 set -eu
 {% include 'mounts/verify_btrfs_default.sh.j2' %}
+
 target='{{ router_storage_mount_target }}'
 probe_output='{{ router_storage_mount_probe_output }}'
 device="$(printf '%s\n' "$probe_output" | sed -n 's/^device=//p')"
