@@ -1,0 +1,26 @@
+# roles/router_storage/tasks/persist_mount.yml
+---
+- name: Configure persistent external storage mount
+  community.openwrt.uci:
+    command: section
+    config: fstab
+    type: mount
+    name: "router_storage_{{ item.name }}"
+    value:
+      uuid: "{{ item.uuid }}"
+      target: "{{ item.target | default('/opt') }}"
+      fstype: "{{ item.filesystem | default('ext4') }}"
+      options: "{{ item.options | default('') }}"
+      enabled: '1'
+    replace: true
+    autocommit: false
+
+- name: Commit pending external storage mount changes
+  ansible.builtin.raw: |
+    set -eu
+    if [ -n "$(uci changes fstab)" ]; then
+      uci commit fstab
+      echo committed=1
+    fi
+  register: router_storage_mount_commit
+  changed_when: "'committed=1' in router_storage_mount_commit.stdout"
