@@ -333,6 +333,9 @@
     - name: Verify global and swap fstab sections do not conflict with mounts
       ansible.builtin.raw: |
         export PATH=/tmp/router-storage-molecule-bin:$PATH
+        echo '=== Rendered fstab conflict check script ==='
+        nl -ba /tmp/router-storage-check-conflicts.sh
+        echo '=== Shell syntax validation ==='
         sh -n /tmp/router-storage-check-conflicts.sh
         /tmp/router-storage-check-conflicts.sh
       changed_when: false
