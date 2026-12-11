@@ -12,9 +12,6 @@ Ansible project `waja.ansible_openwrt` for configuring OpenWrt routers.
 Molecule tests run in Docker against the OpenWrt releases listed in
 `.github/openwrt-versions.json`. CI runs on GitHub Actions.
 
-Pull requests target `development`, not `master`. A dedicated workflow
-warns on PRs that target `master` and adds the `needs-rebase` label.
-
 ## Directory structure (binding)
 
 - `playbooks/site.yml` – standard configuration for all OpenWrt routers
