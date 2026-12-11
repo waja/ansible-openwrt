@@ -32,6 +32,16 @@
       - (item.options | default('defaults')) is match('^[A-Za-z0-9_,=:-]+$')
       - item.packages | default([]) is sequence
       - item.packages | default([]) is not string
+      - item.packages | default([]) is not mapping
+      - >-
+        (item.packages | default([]) | select('string') | list | length)
+        == (item.packages | default([]) | length)
+      - >-
+        (item.filesystem | default('ext4')) != 'btrfs'
+        or not (
+          (item.options | default(''))
+          | regex_search('(^|,)(subvol|subvolid)=')
+        )
     fail_msg: >-
       Invalid router_storage_mounts entry. Names must contain only letters,
       digits, and underscores. UUIDs must be canonical, or XXXX-XXXX for vfat
