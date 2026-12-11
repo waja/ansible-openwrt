@@ -43,7 +43,8 @@
             printf '%s' {{ router_storage_mount_script_chunk | quote }}
             >> '{{ router_storage_mount_script_dir }}/mount.sh'
           changed_when: false
-          loop: "{{ router_storage_mount_script | regex_findall('(?s).{1,800}') }}"
+          loop: >-
+            {{ router_storage_mount_script | regex_findall('(?s).{1,800}') }}
           loop_control:
             loop_var: router_storage_mount_script_chunk
             label: "script chunk"
