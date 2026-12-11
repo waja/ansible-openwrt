@@ -138,32 +138,11 @@ or issue rather than relying on an external link alone.
 
 - Pull requests target `development`, not `master`. A dedicated workflow
   warns on PRs that target `master` and adds the `needs-rebase` label.
-- Create every new pull request targeting `development` as a **Draft**.
-  Keep it in draft while implementation and self-review are in progress.
-  Mark it ready only after the full diff has been reviewed, all checks
-  applicable to that PR have succeeded, and the user has explicitly approved
-  the transition. CI and self-review alone do not authorize marking it ready.
-  If further implementation changes are needed after that, return the PR to
-  draft until they are complete.
 - For this repository, applicable checks are those required by repository
   policy or triggered by the workflows for the PR, including path filters,
   conditions, and test matrices. Workflows or jobs whose documented
   conditions are not met are not required. Do not assume every workflow or
   test suite must run for every PR.
-- Do not commit or push changes directly to `development` or `master`.
-  All changes to either branch must be proposed and merged through a PR.
-- Group coordinated work under a clearly scoped parent issue. Describe
-  dependencies and intended order, keep independent work out of dependency
-  chains, and implement one child issue at a time unless there is a clear
-  technical reason to combine them.
-
-## Development workflow
-
-Before committing Ansible changes, run the fast local checks listed under
-[Important commands](#fast-local-checks) when the required tooling is
-available. Report which checks actually ran and distinguish static inspection
-from executed tests. If a check cannot run locally, state why and rely on CI
-where appropriate.
 
 ## Change scope and technical decisions
 
