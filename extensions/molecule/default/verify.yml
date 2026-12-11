@@ -754,6 +754,210 @@
         that:
           - router_firewall_removed_anonymous_zone.result_list | length == 0
 
+    - name: Create an anonymous zone for generated-ID removal
+      community.openwrt.uci:
+        autocommit: true
+        operations:
+          - command: add
+            config: firewall
+            type: zone
+          - command: set
+            key: firewall.@zone[-1].name
+            value: generated_id_remove
+
+    - name: Resolve the generated zone ID directly from UCI
+      ansible.builtin.raw: >-
+        uci -X show firewall
+        | grep -F ".name='generated_id_remove'"
+        | cut -d. -f2
+      register: router_firewall_generated_zone_show
+      changed_when: false
+
+    - name: Store the generated zone ID
+      ansible.builtin.set_fact:
+        router_firewall_generated_zone_id:
+          - "{{ router_firewall_generated_zone_show.stdout | trim }}"
+
+    - name: Assert the generated zone ID was resolved
+      ansible.builtin.assert:
+        that:
+          - router_firewall_generated_zone_id | length == 1
+
+    - name: Remove an anonymous zone by its generated section ID
+      ansible.builtin.include_role:
+        name: router_firewall
+      vars:
+        router_firewall_apply_runtime_changes: false
+        router_firewall_zones: >-
+          {{
+            {
+              router_firewall_generated_zone_id[0]: {
+                'state': 'absent'
+              }
+            }
+          }}
+
+    - name: Verify the generated-ID anonymous zone was removed
+      community.openwrt.uci:
+        command: find_all
+        config: firewall
+        type: zone
+        option: name
+        find: generated_id_remove
+      register: router_firewall_generated_zone_after_removal
+      changed_when: false
+
+    - name: Assert the generated-ID anonymous zone is absent
+      ansible.builtin.assert:
+        that:
+          - router_firewall_generated_zone_id | length == 1
+          - >-
+            router_firewall_generated_zone_after_removal.result_list
+            | length == 0
+
+    - name: Create an anonymous zone without a name option
+      community.openwrt.uci:
+        autocommit: true
+        operations:
+          - command: add
+            config: firewall
+            type: zone
+
+    - name: Resolve the generated ID of the unnamed zone
+      ansible.builtin.raw: >-
+        uci -X show firewall
+        | grep -E "cfg[0-9a-f]+=zone$"
+        | tail -n 1
+        | cut -d. -f2
+        | cut -d= -f1
+      register: router_firewall_unnamed_zone_show
+      changed_when: false
+
+    - name: Store the generated ID of the unnamed zone
+      ansible.builtin.set_fact:
+        router_firewall_unnamed_zone_id: >-
+          {{ router_firewall_unnamed_zone_show.stdout | trim }}
+
+    - name: Assert the unnamed zone ID was resolved
+      ansible.builtin.assert:
+        that:
+          - router_firewall_unnamed_zone_id is match('^cfg[0-9a-f]+$')
+
+    - name: Repair an existing anonymous zone without a name
+      ansible.builtin.include_role:
+        name: router_firewall
+      vars:
+        router_firewall_apply_runtime_changes: false
+        router_firewall_zones: >-
+          {{
+            {
+              router_firewall_unnamed_zone_id: {
+                'name': 'unnamed_fix'
+              }
+            }
+          }}
+
+    - name: Find the repaired anonymous zone
+      community.openwrt.uci:
+        command: find_all
+        config: firewall
+        type: zone
+        option: name
+        find: unnamed_fix
+      register: router_firewall_unnamed_zone_repaired
+      changed_when: false
+
+    - name: Assert an unnamed existing zone can be repaired
+      ansible.builtin.assert:
+        that:
+          - router_firewall_unnamed_zone_id is match('^cfg[0-9a-f]+$')
+          - >-
+            router_firewall_unnamed_zone_repaired.result_list
+            | length == 1
+
+    - name: Create an anonymous zone referenced by a firewall rule
+      community.openwrt.uci:
+        autocommit: true
+        operations:
+          - command: add
+            config: firewall
+            type: zone
+          - command: set
+            key: firewall.@zone[-1].name
+            value: generated_id_ref
+          - command: add
+            config: firewall
+            type: rule
+          - command: set
+            key: firewall.@rule[-1].name
+            value: generated_id_ref_rule
+          - command: set
+            key: firewall.@rule[-1].src
+            value: generated_id_ref
+
+    - name: Resolve the referenced generated zone ID directly from UCI
+      ansible.builtin.raw: >-
+        uci -X show firewall
+        | grep -F ".name='generated_id_ref'"
+        | cut -d. -f2
+      register: router_firewall_generated_ref_show
+      changed_when: false
+
+    - name: Store the referenced generated zone ID
+      ansible.builtin.set_fact:
+        router_firewall_generated_ref_zone_id:
+          - "{{ router_firewall_generated_ref_show.stdout | trim }}"
+
+    - name: Assert the referenced generated zone ID was resolved
+      ansible.builtin.assert:
+        that:
+          - router_firewall_generated_ref_zone_id | length == 1
+
+    - name: Capture reference validation for a generated-ID zone
+      block:
+        - name: Attempt to remove a referenced zone by generated ID
+          ansible.builtin.include_role:
+            name: router_firewall
+          vars:
+            router_firewall_apply_runtime_changes: false
+            router_firewall_zones: >-
+              {{
+                {
+                  router_firewall_generated_ref_zone_id[0]: {
+                    'state': 'absent'
+                  }
+                }
+              }}
+      rescue:
+        - name: Record the generated-ID reference validation failure
+          ansible.builtin.set_fact:
+            router_firewall_generated_ref_failure: >-
+              {{ ansible_failed_task.name }}
+
+    - name: Assert generated-ID zone removal was rejected
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_firewall_generated_ref_failure
+            == 'Reject removal of referenced firewall zones'
+
+    - name: Verify the referenced generated-ID zone remains
+      community.openwrt.uci:
+        command: find_all
+        config: firewall
+        type: zone
+        option: name
+        find: generated_id_ref
+      register: router_firewall_generated_ref_after_removal
+      changed_when: false
+
+    - name: Assert the referenced generated-ID zone still exists
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_firewall_generated_ref_after_removal.result_list
+            | length == 1
+
     - name: Create a zone and dependent firewall objects
       community.openwrt.uci:
         autocommit: true
@@ -849,6 +1053,68 @@
           - >-
             'firewall.ref_forward_test=forwarding'
             in router_firewall_referenced_zone_show.result
+
+    - name: Create a named zone referenced by a firewall rule
+      community.openwrt.uci:
+        autocommit: true
+        operations:
+          - command: section
+            config: firewall
+            type: zone
+            name: guest_id
+            value:
+              name: cur_guest
+              network:
+                - lan
+          - command: section
+            config: firewall
+            type: rule
+            name: cur_guest_rule
+            value:
+              name: cur_guest_rule
+              src: cur_guest
+              target: ACCEPT
+
+    - name: Capture reference validation for a named zone ID
+      block:
+        - name: Attempt to remove a named zone with a different requested name
+          ansible.builtin.include_role:
+            name: router_firewall
+          vars:
+            router_firewall_apply_runtime_changes: false
+            router_firewall_zones:
+              guest_id:
+                name: req_guest
+                state: absent
+      rescue:
+        - name: Record the named zone reference validation failure
+          ansible.builtin.set_fact:
+            router_firewall_named_id_reference_failure: >-
+              {{ ansible_failed_task.name }}
+
+    - name: Assert a named zone cannot be removed while referenced
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_firewall_named_id_reference_failure
+            == 'Reject removal of referenced firewall zones'
+
+    - name: Verify the named zone and its rule remain
+      community.openwrt.uci:
+        command: show
+        config: firewall
+      register: router_firewall_named_id_reference_show
+      changed_when: false
+
+    - name: Assert the named zone reference was preserved
+      ansible.builtin.assert:
+        that:
+          - >-
+            'firewall.guest_id=zone'
+            in router_firewall_named_id_reference_show.result
+          - >-
+            "firewall.cur_guest_rule.src='cur_guest'"
+            in router_firewall_named_id_reference_show.result
 
     - name: Create a zone referenced only by a redirect reflection list
       community.openwrt.uci:
@@ -982,6 +1248,155 @@
               src: lan
               target: ACCEPT
               test_sentinel: keep-rule-value
+          - command: section
+            config: firewall
+            type: rule
+            name: molecule_snapshot_quote_test
+            value:
+              name: molecule_snapshot_quote_test
+              src: lan
+              target: ACCEPT
+              test_sentinel: |-
+                prefix
+                firewall.snapdecoy=zone
+                suffix\\
+          - command: add
+            config: firewall
+            type: vendor.preview
+          - command: section
+            config: firewall
+            type: rule
+            name: old_rule
+            value:
+              name: old_rule
+              src: lan
+              target: ACCEPT
+          - command: section
+            config: firewall
+            type: redirect
+            name: snapdecoy
+            value:
+              name: snapdecoy
+              src: wan
+              dest: lan
+              target: DNAT
+          - command: section
+            config: firewall
+            type: zone
+            name: snapafter
+            value:
+              name: snapafter
+              network:
+                - lan
+              input: ACCEPT
+
+    - name: Reject a header-like line inside a multiline option value
+      block:
+        - name: Attempt to remove the redirect as a firewall zone
+          ansible.builtin.include_role:
+            name: router_firewall
+          vars:
+            router_firewall_apply_runtime_changes: false
+            router_firewall_zones:
+              snapdecoy:
+                state: absent
+      rescue:
+        - name: Record rejection of the header-like section
+          ansible.builtin.set_fact:
+            router_firewall_snapshot_decoy_failure: >-
+              {{ ansible_failed_task.name }}
+
+    - name: Verify a multiline option cannot disguise a redirect as a zone
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_firewall_snapshot_decoy_failure
+            == 'Validate existing named firewall sections'
+
+    - name: Read the redirect after header-like value validation
+      community.openwrt.uci:
+        command: get
+        key: firewall.snapdecoy
+      register: router_firewall_snapshot_decoy
+      changed_when: false
+
+    - name: Assert the redirect was not removed
+      ansible.builtin.assert:
+        that:
+          - router_firewall_snapshot_decoy.result == 'redirect'
+
+    - name: Remove a rule after a dotted section type
+      ansible.builtin.include_role:
+        name: router_firewall
+      vars:
+        router_firewall_apply_runtime_changes: false
+        router_firewall_rules:
+          old_rule:
+            state: absent
+
+    - name: Read firewall configuration after dotted section-type test
+      community.openwrt.uci:
+        command: show
+        config: firewall
+      register: router_firewall_apostrophe_type_show
+      changed_when: false
+
+    - name: Verify dotted section types preserve later headers
+      ansible.builtin.assert:
+        that:
+          - >-
+            'firewall.old_rule=rule'
+            not in router_firewall_apostrophe_type_show.result
+          - >-
+            router_firewall_apostrophe_type_show.result
+            is search("=vendor.preview")
+
+    - name: Remove an option after multiline and trailing-backslash UCI values
+      ansible.builtin.include_role:
+        name: router_firewall
+      vars:
+        router_firewall_apply_runtime_changes: false
+        router_firewall_zones:
+          snapafter:
+            network: null
+
+    - name: Read firewall configuration after snapshot parsing test
+      community.openwrt.uci:
+        command: show
+        config: firewall
+      register: router_firewall_snapshot_parsing_show
+      changed_when: false
+
+    - name: >-
+        Verify snapshot parsing preserves the real section after quoted values
+      ansible.builtin.assert:
+        that:
+          - >-
+            'firewall.snapafter=zone'
+            in router_firewall_snapshot_parsing_show.result
+          - >-
+            'firewall.snapafter.network='
+            not in router_firewall_snapshot_parsing_show.result
+
+    - name: Verify snapshot parsing changes are persisted and committed
+      ansible.builtin.raw: |
+        zone_config="$(sed -n \
+          "/^config zone 'snapafter'$/,/^config /p" /etc/config/firewall)"
+        printf '%s\n' "$zone_config" | \
+          grep -F "option input 'ACCEPT'" >/dev/null || {
+            echo "Missing persisted snapafter zone"
+            exit 1
+          }
+        if printf '%s\n' "$zone_config" | \
+          grep -E "^[[:space:]]*(option|list) network "; then
+          echo "Removed snapafter network option remains persisted"
+          exit 1
+        fi
+        test -z "$(uci changes firewall)" || {
+          echo "Uncommitted changes remain after snapshot parsing test"
+          exit 1
+        }
+      changed_when: false
 
     - name: Update a managed firewall zone while unrelated sections exist
       ansible.builtin.include_role:
@@ -1118,6 +1533,9 @@
           - >-
             "firewall.molecule_allow_ssh.target='ACCEPT'"
             in router_firewall_rule_show.result
+          - >-
+            "firewall.molecule_allow_ssh.dest_port='22'"
+            in router_firewall_rule_show.result
 
     - name: Update the declarative firewall rule and remove an option
       ansible.builtin.include_role:
@@ -1199,6 +1617,127 @@
       ansible.builtin.assert:
         that:
           - router_firewall_rule_removed.result | default('') == ''
+
+    - name: Create an anonymous firewall rule with a removable option
+      community.openwrt.uci:
+        autocommit: true
+        operations:
+          - command: add
+            config: firewall
+            type: rule
+          - command: set
+            key: firewall.@rule[-1].name
+            value: molecule_generated_null_rule
+          - command: set
+            key: firewall.@rule[-1].src
+            value: guest_test
+          - command: set
+            key: firewall.@rule[-1].dest_port
+            value: "8443"
+          - command: set
+            key: firewall.@rule[-1].target
+            value: ACCEPT
+
+    - name: Find the generated section ID of the anonymous rule
+      community.openwrt.uci:
+        command: find_all
+        config: firewall
+        type: rule
+        option: name
+        find: molecule_generated_null_rule
+      register: router_firewall_generated_null_rule
+      changed_when: false
+
+    - name: >-
+        Remove an explicitly null option from an anonymous rule by matching name
+      ansible.builtin.include_role:
+        name: router_firewall
+      vars:
+        router_firewall_apply_runtime_changes: false
+        router_firewall_rules:
+          molecule_generated_null_rule:
+            name: molecule_generated_null_rule
+            dest_port: null
+
+    - name: Find the anonymous rule after null removal
+      community.openwrt.uci:
+        command: find_all
+        config: firewall
+        type: rule
+        option: name
+        find: molecule_generated_null_rule
+      register: router_firewall_generated_null_rule_after_removal
+      changed_when: false
+
+    - name: Read the anonymous rule section after null removal
+      community.openwrt.uci:
+        command: get
+        key: >-
+          {{
+            'firewall.'
+            ~ router_firewall_generated_null_rule_after_removal.result_list[0]
+          }}
+      register: router_firewall_generated_null_rule_section
+      changed_when: false
+      when: >-
+        router_firewall_generated_null_rule_after_removal.result_list
+        | length == 1
+
+    - name: Read the anonymous rule option after null removal
+      community.openwrt.uci:
+        command: get
+        key: >-
+          {{
+            'firewall.'
+            ~ router_firewall_generated_null_rule_after_removal.result_list[0]
+            ~ '.dest_port'
+          }}
+      register: router_firewall_generated_null_rule_dest_port
+      changed_when: false
+      failed_when: false
+      when: >-
+        router_firewall_generated_null_rule_after_removal.result_list
+        | length == 1
+
+    - name: Verify null option removal works for an adopted anonymous rule
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_firewall_generated_null_rule_after_removal.result_list
+            | length == 1
+          - router_firewall_generated_null_rule_section.result == 'rule'
+          - router_firewall_generated_null_rule_dest_port.result == ''
+
+    - name: Verify adopted anonymous rule null removal is persisted
+      ansible.builtin.raw: |
+        awk -v marker="option name 'molecule_generated_null_rule'" \
+          -v option="option dest_port " '
+          function check_section() {
+            if (index(section, marker)) {
+              found = 1
+              if (index(section, option)) has_option = 1
+            }
+          }
+          /^config / {
+            check_section()
+            section = $0 "\n"
+            next
+          }
+          { section = section $0 "\n" }
+          END {
+            check_section()
+            if (!found || has_option) exit 1
+          }
+        ' /etc/config/firewall || {
+          echo "Anonymous rule null removal was not persisted"
+          exit 1
+        }
+        test -z "$(uci changes firewall)" || {
+          echo "Uncommitted changes remain after anonymous rule null removal"
+          exit 1
+        }
+      changed_when: false
+
     - name: Create an anonymous firewall rule for adoption
       community.openwrt.uci:
         autocommit: true
@@ -1248,6 +1787,119 @@
         that:
           - router_firewall_adopted_rule.result_list | length == 1
           - router_firewall_adopted_rule_target.result == 'ACCEPT'
+
+    - name: Create an anonymous rule for generated-ID null removal
+      community.openwrt.uci:
+        autocommit: true
+        operations:
+          - command: add
+            config: firewall
+            type: rule
+          - command: set
+            key: firewall.@rule[-1].name
+            value: molecule_generated_id_rule
+          - command: set
+            key: firewall.@rule[-1].src
+            value: guest_test
+          - command: set
+            key: firewall.@rule[-1].dest_port
+            value: "9443"
+          - command: set
+            key: firewall.@rule[-1].target
+            value: ACCEPT
+
+    - name: Resolve the generated rule ID from UCI
+      ansible.builtin.raw: >-
+        uci -X show firewall
+        | grep -F "molecule_generated_id_rule"
+        | cut -d. -f2
+      register: router_firewall_generated_id_rule_show
+      changed_when: false
+
+    - name: Store the generated rule ID
+      ansible.builtin.set_fact:
+        router_firewall_generated_id_rule_id: >-
+          {{ router_firewall_generated_id_rule_show.stdout | trim }}
+
+    - name: Remove a null option using the generated rule ID
+      ansible.builtin.include_role:
+        name: router_firewall
+      vars:
+        router_firewall_apply_runtime_changes: false
+        router_firewall_rules: >-
+          {{
+            {
+              router_firewall_generated_id_rule_id: {
+                'name': 'molecule_generated_id_rule',
+                'dest_port': none
+              }
+            }
+          }}
+
+    - name: Find the generated rule after null removal
+      community.openwrt.uci:
+        command: find_all
+        config: firewall
+        type: rule
+        option: name
+        find: molecule_generated_id_rule
+      register: router_firewall_generated_id_rule_after_removal
+      changed_when: false
+
+    - name: Read the generated rule section after null removal
+      community.openwrt.uci:
+        command: get
+        key: "firewall.{{ router_firewall_generated_id_rule_id }}"
+      register: router_firewall_generated_id_rule_section
+      changed_when: false
+
+    - name: Read the generated rule option after null removal
+      community.openwrt.uci:
+        command: get
+        key: "firewall.{{ router_firewall_generated_id_rule_id }}.dest_port"
+      register: router_firewall_generated_id_rule_dest_port
+      changed_when: false
+      failed_when: false
+
+    - name: Verify generated-ID null removal preserves the rule
+      ansible.builtin.assert:
+        that:
+          - router_firewall_generated_id_rule_id is match('^cfg[0-9a-f]+$')
+          - >-
+            router_firewall_generated_id_rule_after_removal.result_list
+            | length == 1
+          - router_firewall_generated_id_rule_section.result == 'rule'
+          - router_firewall_generated_id_rule_dest_port.result == ''
+
+    - name: Verify generated-ID rule null removal is persisted
+      ansible.builtin.raw: |
+        awk -v marker="option name 'molecule_generated_id_rule'" \
+          -v option="option dest_port '9443'" '
+          function check_section() {
+            if (index(section, marker)) {
+              found = 1
+              if (index(section, option)) has_option = 1
+            }
+          }
+          /^config / {
+            check_section()
+            section = $0 "\n"
+            next
+          }
+          { section = section $0 "\n" }
+          END {
+            check_section()
+            if (!found || has_option) exit 1
+          }
+        ' /etc/config/firewall || {
+          echo "Generated-ID rule null removal was not persisted"
+          exit 1
+        }
+        test -z "$(uci changes firewall)" || {
+          echo "Uncommitted changes remain after generated-ID null removal"
+          exit 1
+        }
+      changed_when: false
 
     - name: Create two anonymous firewall rules with an ambiguous name
       community.openwrt.uci:
@@ -1424,6 +2076,22 @@
       register: router_firewall_omitted_name_matches
       changed_when: false
 
+    - name: Read the retained anonymous rule target
+      community.openwrt.uci:
+        command: get
+        key: >-
+          {{
+            'firewall.'
+            ~ (
+              router_firewall_omitted_name_matches.result_list
+              | select('match', '^@rule\\[')
+              | first
+            )
+            ~ '.target'
+          }}
+      register: router_firewall_omitted_name_anonymous_target
+      changed_when: false
+
     - name: Assert anonymous rules are not adopted without explicit name
       ansible.builtin.assert:
         that:
@@ -1434,10 +2102,7 @@
           - >-
             "firewall.molecule_key_without_explicit_name.target='ACCEPT'"
             in router_firewall_omitted_name_show.result
-          - >-
-            router_firewall_omitted_name_show.result
-            is search("firewall\\.@rule\\[[0-9]+\\]\\.target='DROP'")
-
+          - router_firewall_omitted_name_anonymous_target.result == 'DROP'
     - name: Create a named firewall rule and a matching anonymous rule
       community.openwrt.uci:
         autocommit: true
@@ -1490,6 +2155,34 @@
       register: router_firewall_named_precedence_matches
       changed_when: false
 
+    - name: Resolve the anonymous precedence rule section ID
+      ansible.builtin.raw: >-
+        uci -X show firewall
+        | grep -F ".name='molecule_named_precedence'"
+        | grep -E '^firewall\.cfg[0-9a-f]+\.name='
+        | cut -d. -f2
+      register: router_firewall_named_precedence_anonymous_id
+      changed_when: false
+
+    - name: Assert the anonymous precedence rule ID was resolved
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_firewall_named_precedence_anonymous_id.stdout | trim
+            is match('^cfg[0-9a-f]+$')
+
+    - name: Read the anonymous precedence rule target
+      community.openwrt.uci:
+        command: get
+        key: >-
+          {{
+            'firewall.'
+            ~ (router_firewall_named_precedence_anonymous_id.stdout | trim)
+            ~ '.target'
+          }}
+      register: router_firewall_named_precedence_anonymous_target
+      changed_when: false
+
     - name: Assert named firewall section takes precedence over anonymous match
       ansible.builtin.assert:
         that:
@@ -1497,10 +2190,7 @@
             "firewall.molecule_named_precedence.target='ACCEPT'"
             in router_firewall_named_precedence_show.result
           - router_firewall_named_precedence_matches.result_list | length == 2
-          - >-
-            router_firewall_named_precedence_show.result
-            is search("firewall\\.@rule\\[[0-9]+\\]\\.target='DROP'")
-
+          - router_firewall_named_precedence_anonymous_target.result == 'DROP'
     - name: Create firewall rules in a deliberately non-alphabetical order
       ansible.builtin.include_role:
         name: router_firewall
@@ -2229,3 +2919,224 @@
 
     - name: Verify declarative inter-zone forwardings
       ansible.builtin.include_tasks: tasks/verify_firewall_forwardings.yml
+
+    - name: Create named firewall sections for snapshot resolution coverage
+      community.openwrt.uci:
+        autocommit: true
+        operations:
+          - command: section
+            config: firewall
+            type: zone
+            name: snapshot_named_zone
+            value:
+              name: snapshot_named_zone
+              network:
+                - lan
+          - command: section
+            config: firewall
+            type: rule
+            name: snapshot_named_rule
+            value:
+              name: snapshot_named_rule
+              src: guest_test
+              target: ACCEPT
+
+    - name: Resolve a named zone from the firewall snapshot
+      ansible.builtin.include_role:
+        name: router_firewall
+      vars:
+        router_firewall_apply_runtime_changes: false
+        router_firewall_zones:
+          snapshot_named_zone:
+            state: absent
+
+    - name: Verify named zone resolution uses the snapshot
+      ansible.builtin.assert:
+        that:
+          - >-
+            (
+              router_firewall_named_zones.results
+              | selectattr('item.key', 'equalto', 'snapshot_named_zone')
+              | map(attribute='result')
+              | first
+            ) == 'zone'
+
+    - name: Resolve a named rule from the firewall snapshot
+      ansible.builtin.include_role:
+        name: router_firewall
+      vars:
+        router_firewall_apply_runtime_changes: false
+        router_firewall_rules:
+          snapshot_named_rule:
+            state: absent
+
+    - name: Verify named rule resolution uses the snapshot
+      ansible.builtin.assert:
+        that:
+          - >-
+            (
+              router_firewall_named_rules.results
+              | selectattr('item.key', 'equalto', 'snapshot_named_rule')
+              | map(attribute='result')
+              | first
+            ) == 'rule'
+
+    - name: Create anonymous firewall sections for fallback coverage
+      community.openwrt.uci:
+        autocommit: true
+        operations:
+          - command: add
+            config: firewall
+            type: zone
+          - command: set
+            key: firewall.@zone[-1].name
+            value: snapshot_fallback_zone
+          - command: add
+            config: firewall
+            type: rule
+          - command: set
+            key: firewall.@rule[-1].name
+            value: snapshot_fallback_rule
+          - command: set
+            key: firewall.@rule[-1].src
+            value: guest_test
+          - command: set
+            key: firewall.@rule[-1].target
+            value: ACCEPT
+
+    - name: Read generated anonymous firewall section IDs
+      ansible.builtin.raw: |
+        uci -X show firewall |
+          grep -F ".name='snapshot_fallback_zone'" |
+          grep -E '^firewall\\.cfg[0-9a-f]+\\.name=' |
+          cut -d. -f2
+        uci -X show firewall |
+          grep -F ".name='snapshot_fallback_rule'" |
+          grep -E '^firewall\\.cfg[0-9a-f]+\\.name=' |
+          cut -d. -f2
+      register: router_firewall_snapshot_fallback_ids
+      changed_when: false
+
+    - name: Store generated anonymous firewall section IDs
+      ansible.builtin.set_fact:
+        router_firewall_snapshot_fallback_zone_id: >-
+          {{ router_firewall_snapshot_fallback_ids.stdout_lines[0] }}
+        router_firewall_snapshot_fallback_rule_id: >-
+          {{ router_firewall_snapshot_fallback_ids.stdout_lines[1] }}
+      changed_when: false
+
+    - name: Verify generated firewall section IDs were discovered
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_firewall_snapshot_fallback_zone_id
+            is match('^cfg[0-9a-f]+$')
+          - >-
+            router_firewall_snapshot_fallback_rule_id
+            is match('^cfg[0-9a-f]+$')
+
+    - name: Resolve a generated zone through the targeted fallback lookup
+      ansible.builtin.include_role:
+        name: router_firewall
+      vars:
+        router_firewall_apply_runtime_changes: false
+        router_firewall_zones: >-
+          {{
+            {
+              router_firewall_snapshot_fallback_zone_id: {
+                'state': 'absent'
+              }
+            }
+          }}
+
+    - name: Verify generated zone fallback resolves its section type
+      ansible.builtin.assert:
+        that:
+          - >-
+            (
+              router_firewall_named_zones.results
+              | selectattr(
+                  'item.key',
+                  'equalto',
+                  router_firewall_snapshot_fallback_zone_id
+                )
+              | map(attribute='result')
+              | first
+            ) == 'zone'
+
+    - name: Resolve a generated rule through the targeted fallback lookup
+      ansible.builtin.include_role:
+        name: router_firewall
+      vars:
+        router_firewall_apply_runtime_changes: false
+        router_firewall_rules: >-
+          {{
+            {
+              router_firewall_snapshot_fallback_rule_id: {
+                'state': 'absent'
+              }
+            }
+          }}
+
+    - name: Verify generated rule fallback resolves its section type
+      ansible.builtin.assert:
+        that:
+          - >-
+            (
+              router_firewall_named_rules.results
+              | selectattr(
+                  'item.key',
+                  'equalto',
+                  router_firewall_snapshot_fallback_rule_id
+                )
+              | map(attribute='result')
+              | first
+            ) == 'rule'
+
+    - name: Verify an unknown zone ID resolves to an empty section type
+      ansible.builtin.include_role:
+        name: router_firewall
+      vars:
+        router_firewall_apply_runtime_changes: false
+        router_firewall_zones:
+          snapshot_unknown_zone:
+            state: absent
+
+    - name: Assert unknown zone IDs remain unresolved
+      ansible.builtin.assert:
+        that:
+          - >-
+            (
+              router_firewall_named_zones.results
+              | selectattr(
+                  'item.key',
+                  'equalto',
+                  'snapshot_unknown_zone'
+                )
+              | map(attribute='result')
+              | first
+            ) == ''
+
+    - name: Verify an unknown rule ID resolves to an empty section type
+      ansible.builtin.include_role:
+        name: router_firewall
+      vars:
+        router_firewall_apply_runtime_changes: false
+        router_firewall_rules:
+          snapshot_unknown_rule:
+            state: absent
+
+    - name: Assert unknown rule IDs remain unresolved
+      ansible.builtin.assert:
+        that:
+          - >-
+            (
+              router_firewall_named_rules.results
+              | selectattr(
+                  'item.key',
+                  'equalto',
+                  'snapshot_unknown_rule'
+                )
+              | map(attribute='result')
+              | first
+            ) == ''

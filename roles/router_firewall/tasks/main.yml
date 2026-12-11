@@ -269,16 +269,121 @@
         == router_firewall_desired_zone_names | length
     fail_msg: Firewall zone names must be unique.
 
-- name: Check for firewall zones with the desired section ID
+- name: Read firewall configuration for section discovery
+  community.openwrt.uci:
+    command: show
+    config: firewall
+  register: router_firewall_uci_show
+  changed_when: false
+
+- name: Remove quoted option values from the firewall configuration snapshot
+  ansible.builtin.set_fact:
+    router_firewall_uci_sections: >-
+      {{
+        router_firewall_uci_show.result
+        | regex_replace(
+            "(?ms)^(firewall\\.[A-Za-z0-9_]+\\.[A-Za-z0-9_]+)"
+            ~ "='(?:[^']|'\\\\'')*'"
+            ~ "(?:[ \\t]+'(?:[^']|'\\\\'')*')*",
+            "\\1=''"
+          )
+      }}
+  changed_when: false
+
+- name: Resolve named firewall zones from the configuration snapshot
+  ansible.builtin.set_fact:
+    router_firewall_named_zones:
+      results: >-
+        {%- set ns = namespace(results=[]) -%}
+        {%- for item in router_firewall_zones | dict2items -%}
+        {%- set matches = router_firewall_uci_sections
+          | regex_findall('(?m)^firewall\\.' ~ item.key ~ '=(\\S+)$') -%}
+        {%- set ns.results = ns.results + [{
+          'item': item,
+          'result': matches[0] | default('')
+        }] -%}
+        {%- endfor -%}
+        {{ ns.results }}
+  changed_when: false
+
+- name: Check generated firewall zone sections missing from the snapshot
   community.openwrt.uci:
     command: get
     key: "firewall.{{ item.key }}"
-  loop: "{{ router_firewall_zones | dict2items }}"
+  loop: >-
+    {{
+      router_firewall_named_zones.results
+      | selectattr('result', 'equalto', '')
+      | map(attribute='item')
+      | selectattr('key', 'match', '^cfg[0-9a-f]+')
+      | list
+    }}
   loop_control:
     label: "{{ item.key }}"
-  register: router_firewall_named_zones
+  register: router_firewall_generated_zone_lookups
   changed_when: false
   failed_when: false
+
+- name: Restore generated firewall zone section types from targeted lookups
+  ansible.builtin.set_fact:
+    router_firewall_named_zones:
+      results: >-
+        {%- set ns = namespace(results=[]) -%}
+        {%- for result in router_firewall_named_zones.results -%}
+        {%- set fallback = (
+          router_firewall_generated_zone_lookups.results
+          | selectattr('item.key', 'equalto', result.item.key)
+          | map(attribute='result')
+          | first
+          | default('')
+        ) -%}
+        {%- set ns.results = ns.results + [
+          result | combine({
+            'result': result.result if result.result != '' else fallback
+          })
+        ] -%}
+        {%- endfor -%}
+        {{ ns.results }}
+  changed_when: false
+
+- name: Read names of generated firewall zones missing from the snapshot
+  community.openwrt.uci:
+    command: get
+    key: "firewall.{{ item.item.key }}.name"
+  loop: >-
+    {{
+      router_firewall_named_zones.results
+      | selectattr('result', 'equalto', 'zone')
+      | selectattr('item.key', 'match', '^cfg[0-9a-f]+')
+      | list
+    }}
+  loop_control:
+    label: "{{ item.item.key }}"
+  register: router_firewall_generated_zone_name_lookups
+  changed_when: false
+  failed_when: false
+
+- name: Restore generated firewall zone names
+  ansible.builtin.set_fact:
+    router_firewall_named_zones:
+      results: >-
+        {%- set ns = namespace(results=[]) -%}
+        {%- for result in router_firewall_named_zones.results -%}
+        {%- set fallback = (
+          router_firewall_generated_zone_name_lookups.results
+          | selectattr('item.item.key', 'equalto', result.item.key)
+          | map(attribute='result')
+          | first
+          | default('')
+        ) -%}
+        {%- set ns.results = ns.results + [
+          result | combine({
+            'name': result.item.value.name | default(fallback, true)
+          })
+        ] -%}
+        {%- endfor -%}
+        {{ ns.results }}
+  changed_when: false
 
 - name: Validate existing named firewall sections
   ansible.builtin.assert:
@@ -290,13 +395,6 @@
   loop: "{{ router_firewall_named_zones.results | default([]) }}"
   loop_control:
     label: "{{ item.item.key }}"
-
-- name: Read firewall configuration for anonymous zone identities
-  community.openwrt.uci:
-    command: show
-    config: firewall
-  register: router_firewall_uci_show
-  changed_when: false
 
 - name: Reject zones already assigned to a different named section
   ansible.builtin.assert:
@@ -364,6 +462,17 @@
   loop_control:
     label: "{{ item.0.key }}"
 
+- name: Read current names of declared firewall zones
+  community.openwrt.uci:
+    command: get
+    key: "firewall.{{ item.key }}.name"
+  loop: "{{ router_firewall_zones | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  register: router_firewall_current_zone_names
+  changed_when: false
+  failed_when: false
+
 - name: Initialize firewall zone reference queries
   ansible.builtin.set_fact:
     router_firewall_zone_reference_queries: []
@@ -374,7 +483,11 @@
     router_firewall_zone_reference_queries: >-
       {{
         router_firewall_zone_reference_queries + [{
-          'zone_name': item.1.0.value.name | default(item.1.0.key),
+          'zone_name': (
+            item.1.3.result | default('', true)
+            if item.1.1.result == 'zone'
+            else item.1.0.value.name | default(item.1.0.key, true)
+          ),
           'type': item.0.0,
           'option': item.0.1
         }]
@@ -392,6 +505,7 @@
           | dict2items
           | zip(router_firewall_named_zones.results)
           | zip(router_firewall_matching_zones.results)
+          | zip(router_firewall_current_zone_names.results)
           | map('flatten')
           | list
         )
@@ -402,6 +516,12 @@
       {{ item.1.0.key }}:{{ item.0.0 }}.{{ item.0.1 }}
   when:
     - item.1.0.value.state | default('present') == 'absent'
+    - >-
+      (
+        item.1.3.result | default('', true)
+        if item.1.1.result == 'zone'
+        else item.1.0.value.name | default(item.1.0.key, true)
+      ) | length > 0
     - item.1.1.result == 'zone' or
       (item.1.2.result_list | default([]) | length == 1)
   changed_when: false
@@ -547,17 +667,6 @@
     loop_var: router_firewall_zone
     index_var: router_firewall_zone_index
     label: "{{ router_firewall_zone.key }}"
-
-- name: Read current names of declared firewall zones
-  community.openwrt.uci:
-    command: get
-    key: "firewall.{{ item.key }}.name"
-  loop: "{{ router_firewall_zones | dict2items }}"
-  loop_control:
-    label: "{{ item.key }}"
-  register: router_firewall_current_zone_names
-  changed_when: false
-  failed_when: false
 
 - name: Initialize firewall zone names being renamed
   ansible.builtin.set_fact:
