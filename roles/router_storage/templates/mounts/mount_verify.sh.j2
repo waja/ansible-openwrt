@@ -12,10 +12,14 @@ mount_root() {
     /proc/self/mountinfo
 }
 mount_root_matches() {
-  case "$expected_fstype:$1" in
-    btrfs:/|btrfs:/@) verify_btrfs_default_subvolume "$target" ;;
-    *:/) return 0 ;;
-    *) return 1 ;;
+  case "$expected_fstype" in
+    btrfs) verify_btrfs_default_subvolume "$target" ;;
+    *)
+      case "$1" in
+        /) return 0 ;;
+        *) return 1 ;;
+      esac
+      ;;
   esac
 }
 probe_output='{{ router_storage_mount_probe_output }}'
@@ -152,6 +156,11 @@ verified_identity="$(device_identity "$verified_source" || true)"
   [ "$verified_identity" = "$requested_identity" ] &&
   [ "$verified_fstype" = "$expected_fstype" ] || {
   echo "Mount verification failed for $target (UUID $uuid)" >&2
+  exit 1
+}
+verified_root="$(mount_root "$target")"
+mount_root_matches "$verified_root" || {
+  echo "Mount target $target is not using the filesystem root" >&2
   exit 1
 }
 mounted_uuid="$(printf '%s\n' "$(block info)" | awk -v device="$device" '
