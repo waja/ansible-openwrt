@@ -74,7 +74,8 @@ Do not run expansion against a production router without a verified
 backup and a maintenance window. The first implementation is intended
 for disposable x86/64 test VMs. The official procedure and its limitations
 are documented at
-[OpenWrt: Expanding root partition and filesystem](https://openwrt.org/docs/guide-user/advanced/expand_root).
+[OpenWrt: Expanding root partition and filesystem]\
+(https://openwrt.org/docs/guide-user/advanced/expand_root).
 
 ## Root expansion limitations
 
@@ -110,8 +111,8 @@ by `/proc/mounts` and fails if it cannot verify that a requested option is
 active. For VFAT and exFAT, use four-digit permission masks such as
 `umask=0022`; the verifier accounts for `umask` being reported as `fmask`
 and `dmask` by the kernel. It also accounts for known representations and
-defaults, including ext4 `commit=5` and ext4 `nodiscard`. This is not a universal interpreter for all
-Linux mount options: options whose effective representation differs from
+defaults, including ext4 `commit=5` and ext4 `nodiscard`. This is not a
+universal interpreter for all Linux mount options: options whose effective representation differs from
 the requested value may be rejected unless the verifier explicitly handles
 them.
 
@@ -157,8 +158,9 @@ fstab entries; runtime-only ancestor mounts that are not represented in
 fstab must be checked separately before applying a new mount. A conflicting
 UUID or target,
 a non-mount section using the managed name, an already-mounted device at
-another target, a conflicting mount at or overlapping the target, or a non-empty target
-directory when a new mount must be created causes a clear failure. An
+another target, a conflicting mount at or overlapping the target, or a
+non-empty target directory when a new mount must be created causes a clear
+failure. An
 already-mounted matching filesystem at the target may contain data. A target
 directory is created if absent.
 System directories and target paths with symbolic links or untrusted
@@ -170,7 +172,8 @@ for installed programs, including the Tailscale manager use case in issue
 [#173](https://github.com/waja/ansible-openwrt/issues/173). A `noexec`
 mount would prevent those programs from running. UUIDs identify a filesystem
 but do not authenticate its contents. For removable media that is not fully
-trusted, explicitly consider `noexec,nosuid,nodev`; these options reduce risk but do not prevent all execution of untrusted content:
+trusted, explicitly consider `noexec,nosuid,nodev`; these options reduce
+risk but do not prevent all execution of untrusted content:
 `noexec` blocks direct execution, but an interpreter may still run a script
 from the filesystem. `nosuid` and `nodev` prevent set-user-ID bits and device
 nodes from being used from that filesystem.
