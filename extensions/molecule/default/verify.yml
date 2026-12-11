@@ -2307,6 +2307,16 @@
           - >-
             router_firewall_snapshot_before.result
             is not search(
+              ("firewall\\." ~ router_firewall_snapshot_fallback_zone ~ "=")
+            )
+          - >-
+            router_firewall_snapshot_before.result
+            is not search(
+              ("firewall\\." ~ router_firewall_snapshot_fallback_rule ~ "=")
+            )
+          - >-
+            router_firewall_snapshot_before.result
+            is not search(
               (
                 "firewall\\.@zone\\[[0-9]+\\]\\.name='"
                 ~ router_firewall_snapshot_fallback_zone
@@ -2661,6 +2671,16 @@
               - >-
                 router_firewall_snapshot_after.result
                 is not search(
+                  ("firewall\\." ~ router_firewall_snapshot_fallback_zone ~ "=")
+                )
+              - >-
+                router_firewall_snapshot_after.result
+                is not search(
+                  ("firewall\\." ~ router_firewall_snapshot_fallback_rule ~ "=")
+                )
+              - >-
+                router_firewall_snapshot_after.result
+                is not search(
                   ("firewall\\." ~ router_firewall_snapshot_unknown_zone ~ "=")
                 )
               - >-
@@ -2702,6 +2722,12 @@
                 )
               - >-
                 ("config rule '" ~ router_firewall_snapshot_named_rule ~ "'")
+                not in (router_firewall_snapshot_persisted.content | b64decode)
+              - >-
+                ("config zone '" ~ router_firewall_snapshot_fallback_zone ~ "'")
+                not in (router_firewall_snapshot_persisted.content | b64decode)
+              - >-
+                ("config rule '" ~ router_firewall_snapshot_fallback_rule ~ "'")
                 not in (router_firewall_snapshot_persisted.content | b64decode)
               - >-
                 ("config zone '" ~ router_firewall_snapshot_unknown_zone ~ "'")
