@@ -334,7 +334,7 @@
       ansible.builtin.raw: |
         export PATH=/tmp/router-storage-molecule-bin:$PATH
         echo '=== Rendered fstab conflict check script ==='
-        nl -ba /tmp/router-storage-check-conflicts.sh
+        cat /tmp/router-storage-check-conflicts.sh || true
         echo '=== Shell syntax validation ==='
         sh -n /tmp/router-storage-check-conflicts.sh
         /tmp/router-storage-check-conflicts.sh
