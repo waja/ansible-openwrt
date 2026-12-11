@@ -50,7 +50,7 @@ as not_required and left unchanged, even when expansion is enabled.
 
 Enable it explicitly for a selected host or invocation:
 
-    ansible-playbook -i inventory.ini playbooks/storage.yml \\
+    ansible-playbook -i inventory.ini playbooks/storage.yml \
       --limit router1 -e router_storage_expand_root=true
 
 When enabled, the role:
@@ -114,21 +114,23 @@ Linux mount options: options whose effective representation differs from
 the requested value may be rejected unless the verifier explicitly handles
 them.
 
+For example, the MikroTik hEX S needs its MediaTek MMC driver in addition
+to the filesystem support managed by the role:
+
     router_storage_mounts:
       - name: opt
         uuid: "00000000-0000-0000-0000-000000000000"
         target: /opt
         filesystem: ext4
         packages:
-          - kmod-fs-ext4
-          - kmod-mmc
-          - kmod-sdhci-mt7620
+          - kmod-mmc-mtk
 
-The role installs `block-mount` and the explicitly requested filesystem
-and hardware-specific kernel packages before device discovery. It runs
-`/sbin/kmodloader` so newly installed modules are available immediately;
-a reboot is not required for this step. It then checks the UUID, filesystem,
-fstab conflicts, and target directory.
+The role installs `block-mount`, the required filesystem packages, and
+the explicitly requested hardware-specific packages before device
+discovery. The package manager resolves dependencies such as `kmod-mmc`
+for `kmod-mmc-mtk`. It runs `/sbin/kmodloader` so newly installed modules
+are available immediately; a reboot is not required for this step. It then
+checks the UUID, filesystem, fstab conflicts, and target directory.
 Each verified mount is persisted immediately in its named section in
 `/etc/config/fstab`.
 It enables the fstab init service for subsequent boots. At runtime it mounts
@@ -139,8 +141,8 @@ mounts.
 Removing an entry from `router_storage_mounts` does not delete its previously
 managed `router_storage_<name>` section from `/etc/config/fstab`. That
 section remains enabled and may continue mounting the filesystem at boot.
-When retiring a managed mount, remove its obsolete section manually on the
-router and commit the configuration:
+When retiring a managed mount, remove its obsolete section manually on
+the router and commit the configuration:
 
     uci -q delete fstab.router_storage_<name>
     uci commit fstab
@@ -193,10 +195,11 @@ hardware test has already passed.
 
 Each mount is persisted immediately after successful verification. If a later
 entry fails, earlier successful mounts therefore retain their boot
-configuration. If post-mount verification fails, the role attempts to unmount a mount
-created by the current invocation. If the unmount fails, for example because
-the target is busy, a warning is logged and the mount stays active. Check for
-that warning and unmount the target after resolving the cause. Do not run
-this role concurrently against the same router. Stop services that write to
-a target during its initial mount: a separate process could otherwise
-populate the target between the emptiness check and the mount operation.
+configuration. If post-mount verification fails, the role attempts to
+unmount a mount created by the current invocation. If the unmount fails,
+for example because the target is busy, a warning is logged and the mount
+stays active. Check for that warning and unmount the target after resolving
+the cause. Do not run this role concurrently against the same router. Stop
+services that write to a target during its initial mount: a separate process
+could otherwise populate the target between the emptiness check and the
+mount operation.
