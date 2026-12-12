@@ -123,7 +123,7 @@ to the filesystem support managed by the role:
         uuid: "00000000-0000-0000-0000-000000000000"
         target: /opt
         filesystem: ext4
-        options: "umask=0022"
+        options: "noatime"
         packages:
           - kmod-mmc-mtk
 
