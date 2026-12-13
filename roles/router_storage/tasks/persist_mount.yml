@@ -9,7 +9,11 @@
       echo "Unable to back up /etc/config/fstab" >&2
       exit 1
     fi
-    snapshot="$(mktemp /tmp/router-storage-fstab.XXXXXX)"
+    if ! snapshot="$(mktemp /tmp/router-storage-fstab.XXXXXX)"; then
+      rm -f "$backup"
+      echo "Unable to create the fstab snapshot file" >&2
+      exit 1
+    fi
     if ! uci -q show fstab > "$snapshot"; then
       rm -f "$backup" "$snapshot"
       echo "Unable to snapshot the current fstab configuration" >&2
