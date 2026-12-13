@@ -15,7 +15,7 @@
       echo "Unable to snapshot the current fstab configuration" >&2
       exit 1
     fi
-    printf '%s\\n%s\\n' "$backup" "$snapshot"
+    printf '%s\n%s\n' "$backup" "$snapshot"
   register: router_storage_fstab_backup_result
   changed_when: false
 
