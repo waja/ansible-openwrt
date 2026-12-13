@@ -1,40 +1,140 @@
 # roles/router_storage/tasks/persist_mount.yml
 ---
-- name: Configure persistent external storage mount
-  community.openwrt.uci:
-    command: section
-    config: fstab
-    type: mount
-    name: "router_storage_{{ item.name }}"
-    value:
-      uuid: "{{ item.uuid }}"
-      target: "{{ item.target | default('/opt') }}"
-      fstype: "{{ item.filesystem | default('ext4') }}"
-      options: "{{ item.options | default('') }}"
-      enabled: '1'
-    replace: true
-    autocommit: false
-
-- name: Commit pending external storage mount changes
+- name: Back up the current fstab before staging an external mount
   ansible.builtin.raw: |
     set -eu
-    section='fstab.router_storage_{{ item.name }}'
-    committed=0
-    cleanup() {
-      status=$?
-      trap - 0
-      if [ "$status" -ne 0 ] && [ "$committed" -eq 0 ]; then
-        uci revert "$section" || true
-      fi
-      exit "$status"
-    }
-    trap cleanup 0
-
-    pending="$(uci changes fstab)"
-    if [ -n "$pending" ]; then
-      uci commit fstab
-      committed=1
-      echo committed=1
+    backup="$(mktemp /etc/config/.fstab.router-storage.XXXXXX)"
+    if ! cp -p /etc/config/fstab "$backup"; then
+      rm -f "$backup"
+      echo "Unable to back up /etc/config/fstab" >&2
+      exit 1
     fi
-  register: router_storage_mount_commit
-  changed_when: "'committed=1' in router_storage_mount_commit.stdout"
+    snapshot="$(mktemp /tmp/router-storage-fstab.XXXXXX)"
+    if ! uci -q show fstab > "$snapshot"; then
+      rm -f "$backup" "$snapshot"
+      echo "Unable to snapshot the current fstab configuration" >&2
+      exit 1
+    fi
+    printf '%s\\n%s\\n' "$backup" "$snapshot"
+  register: router_storage_fstab_backup_result
+  changed_when: false
+
+- name: Store the fstab backup paths
+  ansible.builtin.set_fact:
+    router_storage_fstab_backup: >-
+      {{ router_storage_fstab_backup_result.stdout_lines[0] }}
+    router_storage_fstab_snapshot: >-
+      {{ router_storage_fstab_backup_result.stdout_lines[1] }}
+
+- name: Persist the external storage mount safely
+  block:
+    - name: Configure persistent external storage mount
+      community.openwrt.uci:
+        command: section
+        config: fstab
+        type: mount
+        name: "router_storage_{{ item.name }}"
+        value:
+          uuid: "{{ item.uuid }}"
+          target: "{{ item.target | default('/opt') }}"
+          fstype: "{{ item.filesystem | default('ext4') }}"
+          options: "{{ item.options | default('') }}"
+          enabled: '1'
+        replace: true
+        autocommit: false
+
+    - name: Commit and verify the external storage mount
+      ansible.builtin.raw: |
+        set -eu
+        section='fstab.router_storage_{{ item.name }}'
+        backup='{{ router_storage_fstab_backup }}'
+        snapshot='{{ router_storage_fstab_snapshot }}'
+        current=""
+        cleanup() {
+          [ -z "$current" ] || rm -f "$current"
+        }
+        trap cleanup 0
+
+        pending="$(uci changes fstab)"
+        if [ -n "$pending" ]; then
+          uci commit fstab
+        fi
+
+        current="$(mktemp /tmp/router-storage-fstab-current.XXXXXX)"
+        uci -q show fstab > "$current"
+        while IFS= read -r line; do
+          case "$line" in
+            "$section="*|"$section."*) continue ;;
+          esac
+          if ! grep -F -x "$line" "$current" >/dev/null; then
+            echo "Committed fstab is missing an existing entry: $line" >&2
+            exit 1
+          fi
+        done < "$snapshot"
+
+        actual="$(uci -q get "$section")"
+        [ "$actual" = mount ] || {
+          echo "Committed fstab mount section is missing" >&2
+          exit 1
+        }
+        actual="$(uci -q get "$section.uuid")"
+        [ "$actual" = '{{ item.uuid }}' ] || {
+          echo "Committed fstab UUID does not match" >&2
+          exit 1
+        }
+        actual="$(uci -q get "$section.target")"
+        [ "$actual" = '{{ item.target | default('/opt') }}' ] || {
+          echo "Committed fstab target does not match" >&2
+          exit 1
+        }
+        actual="$(uci -q get "$section.fstype")"
+        [ "$actual" = '{{ item.filesystem | default('ext4') }}' ] || {
+          echo "Committed fstab filesystem does not match" >&2
+          exit 1
+        }
+        actual="$(uci -q get "$section.enabled")"
+        [ "$actual" = 1 ] || {
+          echo "Committed fstab mount is not enabled" >&2
+          exit 1
+        }
+        expected_options='{{ item.options | default('') }}'
+        if [ -n "$expected_options" ]; then
+          actual="$(uci -q get "$section.options")"
+          [ "$actual" = "$expected_options" ] || {
+            echo "Committed fstab options do not match" >&2
+            exit 1
+          }
+        fi
+
+        rm -f "$backup" "$snapshot"
+        if [ -n "$pending" ]; then
+          echo committed=1
+        fi
+      register: router_storage_mount_commit
+      changed_when: "'committed=1' in router_storage_mount_commit.stdout"
+
+  rescue:
+    - name: Restore fstab if external mount persistence failed
+      ansible.builtin.raw: |
+        set -u
+        backup='{{ router_storage_fstab_backup }}'
+        snapshot='{{ router_storage_fstab_snapshot }}'
+        section='fstab.router_storage_{{ item.name }}'
+        restore_status=0
+        if [ -f "$backup" ]; then
+          mv -f "$backup" /etc/config/fstab || restore_status=1
+        fi
+        uci revert "$section" || restore_status=1
+        rm -f "$snapshot"
+        if [ "$restore_status" -ne 0 ]; then
+          echo "Failed to restore the previous fstab; backup: $backup" >&2
+          exit 1
+        fi
+      changed_when: false
+
+    - name: Report external mount persistence failure
+      ansible.builtin.fail:
+        msg: >-
+          Persisting external mount {{ item.name }} failed. The previous
+          /etc/config/fstab was restored; check the preceding error before
+          retrying.
