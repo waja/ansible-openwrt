@@ -6,7 +6,7 @@ probe_output='{{ router_storage_mount_probe_output }}'
 device="$(printf '%s\n' "$probe_output" | sed -n 's/^device=//p')"
 expected_fstype="{{ router_storage_mount_fstype }}"
 device_identity() {
-  stat -c '%t:%T' "$1" 2>/dev/null
+  stat -L -c '%t:%T' "$1" 2>/dev/null
 }
 mount_root() {
   awk -v target="$1" \
