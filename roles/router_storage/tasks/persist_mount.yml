@@ -9,8 +9,7 @@
       echo "Unable to back up /etc/config/fstab" >&2
       exit 1
     fi
-    if ! snapshot_dir="$(mktemp -d \\
-      /tmp/router-storage-fstab-source.XXXXXX)"; then
+    if ! snapshot_dir="$(mktemp -d /tmp/router-storage-source.XXXXXX)"; then
       rm -f "$backup"
       echo "Unable to create the fstab snapshot directory" >&2
       exit 1
