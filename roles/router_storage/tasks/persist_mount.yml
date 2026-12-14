@@ -118,27 +118,75 @@
       changed_when: "'committed=1' in router_storage_mount_commit.stdout"
 
   rescue:
-    - name: Restore fstab if external mount persistence failed
+    - name: Restore fstab only when unrelated entries are unchanged
       ansible.builtin.raw: |
-        set -u
+        set -eu
         backup='{{ router_storage_fstab_backup }}'
         snapshot='{{ router_storage_fstab_snapshot }}'
         section='fstab.router_storage_{{ item.name }}'
-        restore_status=0
-        if [ -f "$backup" ]; then
-          mv -f "$backup" /etc/config/fstab || restore_status=1
+        current=""
+        cleanup() {
+          [ -z "$current" ] || rm -f "$current"
+        }
+        trap cleanup 0
+
+        if [ ! -f "$backup" ] || ! current="$(mktemp /tmp/router-storage-fstab-recovery.XXXXXX)"; then
+          echo "Unable to inspect fstab safely; preserving backup: $backup" >&2
+          echo "preserved_backup=$backup"
+          exit 0
         fi
-        uci revert "$section" || restore_status=1
+
+        if ! uci -q show fstab > "$current"; then
+          echo "Current fstab cannot be parsed; preserving it and backup: $backup" >&2
+          echo "preserved_backup=$backup"
+          exit 0
+        fi
+
+        unrelated_changes=0
+        while IFS= read -r line; do
+          case "$line" in
+            "$section="*|"$section."*) continue ;;
+          esac
+          if ! grep -F -x "$line" "$current" >/dev/null; then
+            unrelated_changes=1
+            break
+          fi
+        done < "$snapshot"
+
+        if [ "$unrelated_changes" -eq 0 ]; then
+          while IFS= read -r line; do
+            case "$line" in
+              "$section="*|"$section."*) continue ;;
+            esac
+            if ! grep -F -x "$line" "$snapshot" >/dev/null; then
+              unrelated_changes=1
+              break
+            fi
+          done < "$current"
+        fi
+
+        if [ "$unrelated_changes" -ne 0 ]; then
+          echo "Unrelated fstab changes detected; preserving current fstab and backup: $backup" >&2
+          echo "preserved_backup=$backup"
+          exit 0
+        fi
+
+        mv -f "$backup" /etc/config/fstab
+        uci revert "$section"
         rm -f "$snapshot"
-        if [ "$restore_status" -ne 0 ]; then
-          echo "Failed to restore the previous fstab; backup: $backup" >&2
-          exit 1
-        fi
-      changed_when: false
+        echo restored=1
+      register: router_storage_fstab_recovery
+      changed_when: "'restored=1' in router_storage_fstab_recovery.stdout"
 
     - name: Report external mount persistence failure
       ansible.builtin.fail:
         msg: >-
-          Persisting external mount {{ item.name }} failed. The previous
-          /etc/config/fstab was restored; check the preceding error before
-          retrying.
+          Persisting external mount {{ item.name }} failed.
+          {% if 'restored=1' in router_storage_fstab_recovery.stdout %}
+          The previous /etc/config/fstab was restored.
+          {% else %}
+          The current /etc/config/fstab was preserved because unrelated changes
+          or an unverifiable state were detected. The recovery backup remains
+          at {{ router_storage_fstab_backup }}.
+          {% endif %}
+          Check the preceding error before retrying.
