@@ -9,16 +9,16 @@
       echo "Unable to back up /etc/config/fstab" >&2
       exit 1
     fi
-    if ! snapshot="$(mktemp /tmp/router-storage-fstab.XXXXXX)"; then
-      rm -f "$backup"
-      echo "Unable to create the fstab snapshot file" >&2
-      exit 1
-    fi
-    if ! uci -q show fstab > "$snapshot"; then
+    snapshot_dir="$(mktemp -d /tmp/router-storage-fstab-source.XXXXXX)"
+    snapshot="$(mktemp /tmp/router-storage-fstab.XXXXXX)"
+    if ! cp "$backup" "$snapshot_dir/fstab" ||
+      ! uci -c "$snapshot_dir" -q show fstab > "$snapshot"; then
       rm -f "$backup" "$snapshot"
-      echo "Unable to snapshot the current fstab configuration" >&2
+      rm -rf "$snapshot_dir"
+      echo "Unable to snapshot the backed-up fstab configuration" >&2
       exit 1
     fi
+    rm -rf "$snapshot_dir"
     printf '%s\n%s\n' "$backup" "$snapshot"
   register: router_storage_fstab_backup_result
   changed_when: false
@@ -207,6 +207,55 @@
           exit 0
         fi
 
+        # Re-read immediately before restoring: a commit made after the first
+        # recovery read must not be overwritten by the older backup.
+        verify="$(mktemp /tmp/router-storage-fstab-verify.XXXXXX)"
+        if ! uci -q show fstab > "$verify"; then
+          rm -f "$verify"
+          if ! revert_and_verify; then
+            echo "revert_failed=1"
+            echo "preserved_backup=$backup"
+            exit 0
+          fi
+          rm -f "$snapshot"
+          echo "Unable to recheck fstab before recovery; preserving backup: $backup" >&2
+          echo "preserved_backup=$backup"
+          exit 0
+        fi
+        verify_changes=0
+        while IFS= read -r line; do
+          case "$line" in
+            "$section="*|"$section."*) continue ;;
+          esac
+          if ! grep -F -x "$line" "$verify" >/dev/null; then
+            verify_changes=1
+            break
+          fi
+        done < "$snapshot"
+        if [ "$verify_changes" -eq 0 ]; then
+          while IFS= read -r line; do
+            case "$line" in
+              "$section="*|"$section."*) continue ;;
+            esac
+            if ! grep -F -x "$line" "$snapshot" >/dev/null; then
+              verify_changes=1
+              break
+            fi
+          done < "$verify"
+        fi
+        rm -f "$verify"
+        if [ "$verify_changes" -ne 0 ]; then
+          if ! revert_and_verify; then
+            echo "revert_failed=1"
+            echo "preserved_backup=$backup"
+            exit 0
+          fi
+          rm -f "$snapshot"
+          echo "Unrelated fstab changes detected immediately before recovery;" \\
+            "preserving current fstab and backup: $backup" >&2
+          echo "preserved_backup=$backup"
+          exit 0
+        fi
         if ! revert_and_verify; then
           echo "revert_failed=1"
           echo "preserved_backup=$backup"
