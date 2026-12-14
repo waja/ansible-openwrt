@@ -124,7 +124,9 @@ for section in $sections; do
     section_target_normalized="$(resolve_target "$section_target")"
   fi
   section_device="$(uci -q get "fstab.$section.device" 2>/dev/null || true)"
-  requested_device_identity="$(stat -L -c '%t:%T' "$device" 2>/dev/null || true)"
+  requested_device_identity="$(
+    stat -L -c '%t:%T' "$device" 2>/dev/null || true
+  )"
   section_device_identity=""
   if [ -n "$section_device" ]; then
     section_device_identity="$(
