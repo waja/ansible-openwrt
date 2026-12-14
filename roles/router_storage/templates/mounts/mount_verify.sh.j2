@@ -5,7 +5,7 @@ uuid="$(printf '%s' '{{ router_storage_mount_uuid }}' | tr 'A-Z' 'a-z')"
 target='{{ router_storage_mount_target }}'
 expected_fstype="{{ router_storage_mount_fstype }}"
 device_identity() {
-  stat -c '%t:%T' "$1" 2>/dev/null
+  stat -L -c '%t:%T' "$1" 2>/dev/null
 }
 mount_root() {
   awk -v target="$1" '$5 == target { root=$4 } END { print root }' \
