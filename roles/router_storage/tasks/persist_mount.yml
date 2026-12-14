@@ -9,7 +9,8 @@
       echo "Unable to back up /etc/config/fstab" >&2
       exit 1
     fi
-    if ! snapshot_dir="$(mktemp -d /tmp/router-storage-fstab-source.XXXXXX)"; then
+    if ! snapshot_dir="$(mktemp -d \\
+      /tmp/router-storage-fstab-source.XXXXXX)"; then
       rm -f "$backup"
       echo "Unable to create the fstab snapshot directory" >&2
       exit 1
@@ -261,8 +262,8 @@
             exit 0
           fi
           rm -f "$snapshot"
-          echo "Unrelated fstab changes detected immediately before recovery;" \\
-            "preserving current fstab and backup: $backup" >&2
+          echo "Unrelated fstab changes detected immediately before" \\
+            "recovery; preserving current fstab and backup: $backup" >&2
           echo "preserved_backup=$backup"
           exit 0
         fi
