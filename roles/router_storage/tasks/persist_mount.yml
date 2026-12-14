@@ -9,8 +9,17 @@
       echo "Unable to back up /etc/config/fstab" >&2
       exit 1
     fi
-    snapshot_dir="$(mktemp -d /tmp/router-storage-fstab-source.XXXXXX)"
-    snapshot="$(mktemp /tmp/router-storage-fstab.XXXXXX)"
+    if ! snapshot_dir="$(mktemp -d /tmp/router-storage-fstab-source.XXXXXX)"; then
+      rm -f "$backup"
+      echo "Unable to create the fstab snapshot directory" >&2
+      exit 1
+    fi
+    if ! snapshot="$(mktemp /tmp/router-storage-fstab.XXXXXX)"; then
+      rm -f "$backup"
+      rm -rf "$snapshot_dir"
+      echo "Unable to create the fstab snapshot file" >&2
+      exit 1
+    fi
     if ! cp "$backup" "$snapshot_dir/fstab" ||
       ! uci -c "$snapshot_dir" -q show fstab > "$snapshot"; then
       rm -f "$backup" "$snapshot"
@@ -218,7 +227,8 @@
             exit 0
           fi
           rm -f "$snapshot"
-          echo "Unable to recheck fstab before recovery; preserving backup: $backup" >&2
+          echo "Unable to recheck fstab before recovery;" \\
+            "preserving backup: $backup" >&2
           echo "preserved_backup=$backup"
           exit 0
         fi
