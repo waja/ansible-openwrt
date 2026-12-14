@@ -137,7 +137,7 @@
             return 1
           fi
           if printf '%s\n' "$pending" | grep -E \
-            "^(add|set|delete|rename|reorder) fstab\.${section}([.=]|$)" \
+            "^(add|set|delete|rename|reorder) ${section}([.=]|$)" \
             >/dev/null; then
             echo "Staged changes remain for $section" >&2
             return 1
