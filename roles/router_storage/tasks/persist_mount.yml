@@ -132,6 +132,7 @@
 
         if [ ! -f "$backup" ] || ! current="$(mktemp \
           /tmp/router-storage-fstab-recovery.XXXXXX)"; then
+          uci revert "$section"
           rm -f "$snapshot"
           echo "Unable to inspect fstab safely; preserving backup: $backup" >&2
           echo "preserved_backup=$backup"
@@ -139,6 +140,7 @@
         fi
 
         if ! uci -q show fstab > "$current"; then
+          uci revert "$section"
           rm -f "$snapshot"
           echo "Current fstab cannot be parsed; preserving it and" \
             "backup: $backup" >&2
@@ -170,6 +172,7 @@
         fi
 
         if [ "$unrelated_changes" -ne 0 ]; then
+          uci revert "$section"
           rm -f "$snapshot"
           echo "Unrelated fstab changes detected; preserving current" \
             "fstab and backup: $backup" >&2
