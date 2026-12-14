@@ -136,19 +136,12 @@
             echo "Unable to verify pending fstab changes after revert" >&2
             return 1
           fi
-          while IFS= read -r change; do
-            case "$change" in
-              "add $section="* | "set $section="* | \
-              "set $section."* | "delete $section" | \
-              "delete $section."* | "rename $section"* | \
-              "reorder $section"*)
-                echo "Staged changes remain for $section" >&2
-                return 1
-                ;;
-            esac
-          done <<EOF
-        $pending
-        EOF
+          if printf '%s\n' "$pending" | grep -E \
+            "^(add|set|delete|rename|reorder) fstab\.\${section}([.=]|$)" \
+            >/dev/null; then
+            echo "Staged changes remain for $section" >&2
+            return 1
+          fi
           return 0
         }
 
@@ -214,12 +207,12 @@
           exit 0
         fi
 
-        mv -f "$backup" /etc/config/fstab
         if ! revert_and_verify; then
           echo "revert_failed=1"
           echo "preserved_backup=$backup"
           exit 0
         fi
+        mv -f "$backup" /etc/config/fstab
         rm -f "$snapshot"
         echo restored=1
       register: router_storage_fstab_recovery
