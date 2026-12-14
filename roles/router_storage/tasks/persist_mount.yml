@@ -130,9 +130,35 @@
         }
         trap cleanup 0
 
+        revert_and_verify() {
+          uci -q revert "$section" >/dev/null 2>&1 || true
+          if ! pending="$(uci -q changes fstab 2>/dev/null)"; then
+            echo "Unable to verify pending fstab changes after revert" >&2
+            return 1
+          fi
+          while IFS= read -r change; do
+            case "$change" in
+              "add $section="* | "set $section="* | \
+              "set $section."* | "delete $section" | \
+              "delete $section."* | "rename $section"* | \
+              "reorder $section"*)
+                echo "Staged changes remain for $section" >&2
+                return 1
+                ;;
+            esac
+          done <<EOF
+        $pending
+        EOF
+          return 0
+        }
+
         if [ ! -f "$backup" ] || ! current="$(mktemp \
           /tmp/router-storage-fstab-recovery.XXXXXX)"; then
-          uci revert "$section"
+          if ! revert_and_verify; then
+            echo "revert_failed=1"
+            echo "preserved_backup=$backup"
+            exit 0
+          fi
           rm -f "$snapshot"
           echo "Unable to inspect fstab safely; preserving backup: $backup" >&2
           echo "preserved_backup=$backup"
@@ -140,7 +166,11 @@
         fi
 
         if ! uci -q show fstab > "$current"; then
-          uci revert "$section"
+          if ! revert_and_verify; then
+            echo "revert_failed=1"
+            echo "preserved_backup=$backup"
+            exit 0
+          fi
           rm -f "$snapshot"
           echo "Current fstab cannot be parsed; preserving it and" \
             "backup: $backup" >&2
@@ -172,7 +202,11 @@
         fi
 
         if [ "$unrelated_changes" -ne 0 ]; then
-          uci revert "$section"
+          if ! revert_and_verify; then
+            echo "revert_failed=1"
+            echo "preserved_backup=$backup"
+            exit 0
+          fi
           rm -f "$snapshot"
           echo "Unrelated fstab changes detected; preserving current" \
             "fstab and backup: $backup" >&2
@@ -181,7 +215,11 @@
         fi
 
         mv -f "$backup" /etc/config/fstab
-        uci revert "$section"
+        if ! revert_and_verify; then
+          echo "revert_failed=1"
+          echo "preserved_backup=$backup"
+          exit 0
+        fi
         rm -f "$snapshot"
         echo restored=1
       register: router_storage_fstab_recovery
@@ -193,6 +231,10 @@
           Persisting external mount {{ item.name }} failed.
           {% if 'restored=1' in router_storage_fstab_recovery.stdout %}
           The previous /etc/config/fstab was restored.
+          {% elif 'revert_failed=1' in router_storage_fstab_recovery.stdout %}
+          The current /etc/config/fstab and recovery backup were preserved,
+          but staged UCI changes could not be safely reverted or verified.
+          The backup is at {{ router_storage_fstab_backup }}.
           {% else %}
           The current /etc/config/fstab was preserved because unrelated changes
           or an unverifiable state were detected. The recovery backup remains
