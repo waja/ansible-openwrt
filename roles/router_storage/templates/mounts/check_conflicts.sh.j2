@@ -55,12 +55,17 @@ block_line="$(printf '%s\n' "$block_info" | awk -v uuid="$uuid" '
     if (tolower(uuid_field) == uuid) print $0
   }
 ')"
-current_label="$(printf '%s\n' "$block_line" | awk '
+current_label="$(printf '%s\\n' "$block_line" | awk '
   {
-    start = index($0, "LABEL=\"")
+    start = index($0, "LABEL=\\\"")
     if (!start) next
     label = substr($0, start + 7)
-    sub(/\" (VERSION|MOUNT|TYPE)=.*/, "", label)
+    count = gsub(/ TYPE=/, "&", label)
+    if (count != 1) {
+      print "Ambiguous block-info label metadata" > "/dev/stderr"
+      exit 1
+    }
+    sub(/\\\" TYPE=.*/, "", label)
     print label
   }
 ')"
