@@ -216,6 +216,12 @@
           exit 0
         fi
 
+        if ! revert_and_verify; then
+          echo "revert_failed=1"
+          echo "preserved_backup=$backup"
+          exit 0
+        fi
+
         # Re-read immediately before restoring: a commit made after the first
         # recovery read must not be overwritten by the older backup.
         verify="$(mktemp /tmp/router-storage-fstab-verify.XXXXXX)"
@@ -263,11 +269,6 @@
           rm -f "$snapshot"
           echo "Unrelated fstab changes detected immediately before" \\
             "recovery; preserving current fstab and backup: $backup" >&2
-          echo "preserved_backup=$backup"
-          exit 0
-        fi
-        if ! revert_and_verify; then
-          echo "revert_failed=1"
           echo "preserved_backup=$backup"
           exit 0
         fi
