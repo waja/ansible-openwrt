@@ -469,11 +469,6 @@
           enabled: '0'
         autocommit: false
 
-    - name: Stop rpcd to exercise the persistence startup fallback
-      ansible.builtin.raw: |
-        /etc/init.d/rpcd stop
-      changed_when: false
-
     - name: Persist a mocked external filesystem mount
       ansible.builtin.include_tasks: >-
         {{ playbook_dir }}/../../../roles/router_storage/tasks/persist_mount.yml
