@@ -38,9 +38,14 @@
           -e '@.ubus_rpc_session' 2>/dev/null || true)"
         if [ -z "$session" ]; then
           /etc/init.d/rpcd start
-          session_response="$(ubus call session create)"
-          session="$(jsonfilter -s "$session_response" \
-            -e '@.ubus_rpc_session')"
+          attempt=0
+          while [ -z "$session" ] && [ "$attempt" -lt 5 ]; do
+            session_response="$(ubus call session create 2>/dev/null || true)"
+            session="$(jsonfilter -s "$session_response" \
+              -e '@.ubus_rpc_session' 2>/dev/null || true)"
+            [ -n "$session" ] || sleep 1
+            attempt=$((attempt + 1))
+          done
         fi
         [ -n "$session" ] || {
           echo "Unable to create an isolated UCI session" >&2
