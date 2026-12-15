@@ -231,6 +231,12 @@
               printf "$format" \\
                 /dev/sda1 aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
               ;;
+            normal-mounted-label)
+              format='%s: UUID="%s" LABEL="backup" VERSION="1.0" '
+              format="${format}MOUNT=\"/mnt/backup\" TYPE=\"ext4\"\\n"
+              printf "$format" \
+                /dev/sda1 aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+              ;;
             *)
               printf '%s: UUID="%s" LABEL="%s" TYPE="%s"\n' \
                 /dev/sda1 aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee \
@@ -347,6 +353,14 @@
         cat /tmp/router-storage-check-conflicts.sh || true
         echo '=== Shell syntax validation ==='
         sh -n /tmp/router-storage-check-conflicts.sh
+        /tmp/router-storage-check-conflicts.sh
+      changed_when: false
+
+    - name: Accept genuine VERSION and MOUNT block metadata
+      ansible.builtin.raw: |
+        set -eu
+        export PATH=/tmp/router-storage-molecule-bin:$PATH
+        export ROUTER_STORAGE_MOLECULE_MODE=normal-mounted-label
         /tmp/router-storage-check-conflicts.sh
       changed_when: false
 
