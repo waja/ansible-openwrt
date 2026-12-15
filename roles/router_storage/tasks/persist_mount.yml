@@ -89,7 +89,7 @@
         }
         EOF
         )"
-            payload="${payload%}}"
+            payload="${payload%?}"
             payload="${payload},\"ubus_rpc_session\":\"$session\"}"
             ubus call uci set "$payload" >/dev/null
           else
@@ -108,7 +108,7 @@
         }
         EOF
         )"
-            payload="${payload%}}"
+            payload="${payload%?}"
             payload="${payload},\"ubus_rpc_session\":\"$session\"}"
             ubus call uci add "$payload" >/dev/null
           fi
