@@ -182,7 +182,7 @@
         else
           echo "backup_missing=$backup"
         fi
-        echo "current_fstab_preserved=1"
+        echo "current_fstab_left_in_place=1"
       register: router_storage_fstab_recovery
       changed_when: false
 
@@ -190,8 +190,8 @@
       ansible.builtin.fail:
         msg: >-
           Persisting external mount {{ item.name }} failed.
-          The current /etc/config/fstab was preserved; automatic whole-file
-          rollback is intentionally avoided because another writer may have
-          committed unrelated changes concurrently.
+          No automatic rollback was attempted; the current /etc/config/fstab was
+          left in place. Replacing the whole file could overwrite unrelated
+          changes committed concurrently by another writer.
           Inspect the managed section and compare it with the retained backup
           at {{ router_storage_fstab_backup }} before retrying.
