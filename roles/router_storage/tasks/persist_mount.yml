@@ -76,19 +76,40 @@
           changed=1
           if [ "$actual_type" = mount ]; then
             payload="$(cat <<'EOF'
-        {"config":"fstab","section":"{{ 'router_storage_' ~ item.name }}","values":{"uuid":{{ item.uuid | to_json }},"target":{{ (item.target | default('/opt')) | to_json }},"fstype":{{ (item.filesystem | default('ext4')) | to_json }},"options":{{ (item.options | default('')) | to_json }},"enabled":"1"}}
+        {
+          "config": "fstab",
+          "section": "{{ 'router_storage_' ~ item.name }}",
+          "values": {
+            "uuid": {{ item.uuid | to_json }},
+            "target": {{ (item.target | default('/opt')) | to_json }},
+            "fstype": {{ (item.filesystem | default('ext4')) | to_json }},
+            "options": {{ (item.options | default('')) | to_json }},
+            "enabled": "1"
+          }
+        }
         EOF
         )"
-            payload="\${payload%}}"
-            payload="\${payload},\"ubus_rpc_session\":\"$session\"}"
+            payload="${payload%}}"
+            payload="${payload},\"ubus_rpc_session\":\"$session\"}"
             ubus call uci set "$payload" >/dev/null
           else
             payload="$(cat <<'EOF'
-        {"config":"fstab","type":"mount","name":"{{ 'router_storage_' ~ item.name }}","values":{"uuid":{{ item.uuid | to_json }},"target":{{ (item.target | default('/opt')) | to_json }},"fstype":{{ (item.filesystem | default('ext4')) | to_json }},"options":{{ (item.options | default('')) | to_json }},"enabled":"1"}}
+        {
+          "config": "fstab",
+          "type": "mount",
+          "name": "{{ 'router_storage_' ~ item.name }}",
+          "values": {
+            "uuid": {{ item.uuid | to_json }},
+            "target": {{ (item.target | default('/opt')) | to_json }},
+            "fstype": {{ (item.filesystem | default('ext4')) | to_json }},
+            "options": {{ (item.options | default('')) | to_json }},
+            "enabled": "1"
+          }
+        }
         EOF
         )"
-            payload="\${payload%}}"
-            payload="\${payload},\"ubus_rpc_session\":\"$session\"}"
+            payload="${payload%}}"
+            payload="${payload},\"ubus_rpc_session\":\"$session\"}"
             ubus call uci add "$payload" >/dev/null
           fi
           ubus call uci commit \
