@@ -33,14 +33,14 @@
         trap cleanup 0
 
         # Create a unique rpcd session, starting rpcd if it is not running.
-        session_response="$(ubus call session create 2>/dev/null || true)"
+        session_response="$(ubus call session create '{}' 2>/dev/null || true)"
         session="$(jsonfilter -s "$session_response" \
           -e '@.ubus_rpc_session' 2>/dev/null || true)"
         if [ -z "$session" ]; then
           /etc/init.d/rpcd start
           attempt=0
           while [ -z "$session" ] && [ "$attempt" -lt 5 ]; do
-            session_response="$(ubus call session create 2>/dev/null || true)"
+            session_response="$(ubus call session create '{}' 2>/dev/null || true)"
             session="$(jsonfilter -s "$session_response" \
               -e '@.ubus_rpc_session' 2>/dev/null || true)"
             [ -n "$session" ] || sleep 1
