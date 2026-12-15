@@ -47,7 +47,8 @@
           exit 1
         }
         grant_format='{"ubus_rpc_session":"%s","scope":"uci",'
-        grant_format="${grant_format}"'"objects":[["fstab","read"],["fstab","write"]]}'
+        grant_format="${grant_format}"'"objects":[["fstab","read"],'
+        grant_format="${grant_format}"'["fstab","write"]]}'
         grant_payload="$(printf "$grant_format" "$session")"
         ubus call session grant "$grant_payload" >/dev/null
 
