@@ -228,7 +228,7 @@
             ambiguous-label)
               format='%s: UUID="%s" LABEL="a" MOUNT="b" VERSION="1.0" '
               format="${format}TYPE=\"ext4\"\n"
-              printf "$format" \\
+              printf "$format" \
                 /dev/sda1 aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
               ;;
             normal-mounted-label)
