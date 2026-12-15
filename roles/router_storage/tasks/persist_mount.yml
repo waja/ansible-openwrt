@@ -46,13 +46,14 @@
           echo "Unable to create an isolated UCI session" >&2
           exit 1
         }
-        ubus call session grant \
-          "{\"ubus_rpc_session\":\"$session\",\"scope\":\"uci\","\
-          "\"objects\":[[\"fstab\",\"read\"],[\"fstab\",\"write\"]]}" \
-          >/dev/null
+        grant_format='{"ubus_rpc_session":"%s","scope":"uci",'
+        grant_format="${grant_format}"'"objects":[["fstab","read"],["fstab","write"]]}'
+        grant_payload="$(printf "$grant_format" "$session")"
+        ubus call session grant "$grant_payload" >/dev/null
 
-        get_payload="{\"config\":\"fstab\",\"section\":\"$section\","\
-          "\"ubus_rpc_session\":\"$session\"}"
+        get_format='{"config":"fstab","section":"%s",'
+        get_format="${get_format}"'"ubus_rpc_session":"%s"}'
+        get_payload="$(printf "$get_format" "$section" "$session")"
         current="$(ubus call uci get "$get_payload" 2>/dev/null || true)"
         actual_type="$(printf '%s\n' "$current" |
           jsonfilter -e '@.values[".type"]' 2>/dev/null || true)"
@@ -118,9 +119,10 @@
             payload="${payload},\"ubus_rpc_session\":\"$session\"}"
             ubus call uci add "$payload" >/dev/null
           fi
-          ubus call uci commit \
-            "{\"config\":\"fstab\",\"ubus_rpc_session\":\"$session\"}" \
-            >/dev/null
+          commit_format='{"config":"fstab",'
+          commit_format="${commit_format}"'"ubus_rpc_session":"%s"}'
+          commit_payload="$(printf "$commit_format" "$session")"
+          ubus call uci commit "$commit_payload" >/dev/null
         fi
 
         verified="$(ubus call uci get "$get_payload")"
