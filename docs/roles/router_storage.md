@@ -127,7 +127,7 @@ to the filesystem support managed by the role:
         packages:
           - kmod-mmc-mtk
 
-The role installs `block-mount`, `rpcd-mod-uci`, `ubus`, `jsonfilter`, the
+The role installs `block-mount`, `rpcd`, `ubus`, `jsonfilter`, the
 required filesystem packages, and the explicitly requested hardware-specific
 packages before device discovery. The UCI RPC packages allow persistence to
 use a short-lived, isolated UCI session rather than committing changes staged
