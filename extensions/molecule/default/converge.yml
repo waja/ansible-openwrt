@@ -233,7 +233,7 @@
               ;;
             normal-mounted-label)
               format='%s: UUID="%s" LABEL="backup" VERSION="1.0" '
-              format="${format}MOUNT=\"/mnt/backup\" TYPE=\"ext4\"\\n"
+              format="${format}MOUNT=\"/mnt/backup\" TYPE=\"ext4\"\n"
               printf "$format" \
                 /dev/sda1 aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
               ;;
