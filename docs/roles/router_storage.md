@@ -204,9 +204,10 @@ hardware test has already passed.
 
 Each mount is persisted immediately after successful verification. If a later
 entry fails, earlier successful mounts therefore retain their boot
-configuration. If fstab persistence fails, the role keeps the current
-`/etc/config/fstab` and retains a backup instead of replacing the whole file;
-this avoids overwriting changes committed concurrently by another writer.
+configuration. If fstab persistence fails, the role leaves the current
+`/etc/config/fstab` in place and retains a backup instead of replacing the
+whole file; this avoids overwriting changes committed concurrently by another
+writer.
 Inspect the managed section and compare it with the reported backup before
 retrying. If post-mount verification fails, the role attempts to
 unmount a mount created by the current invocation. If the unmount fails,
