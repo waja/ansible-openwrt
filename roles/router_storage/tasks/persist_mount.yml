@@ -60,16 +60,22 @@
         # Use a private UCI delta directory. The shared /tmp/.uci delta may
         # contain changes staged by an administrator or another process.
         delta_dir="$(mktemp -d /tmp/router-storage-uci.XXXXXX)"
-        uci -P "$delta_dir" -x set "$section=mount"
-        uci -P "$delta_dir" -x set \
-          "$section.uuid={{ item.uuid }}"
-        uci -P "$delta_dir" -x set \
-          "$section.target={{ item.target | default('/opt') }}"
-        uci -P "$delta_dir" -x set \
-          "$section.fstype={{ item.filesystem | default('ext4') }}"
-        uci -P "$delta_dir" -x set \
-          "$section.options={{ item.options | default('') }}"
-        uci -P "$delta_dir" -x set "$section.enabled=1"
+        set_if_different() {
+          key="$1"
+          wanted="$2"
+          actual="$(uci -P "$delta_dir" -x -q get "$key" 2>/dev/null || true)"
+          [ "$actual" = "$wanted" ] ||
+            uci -P "$delta_dir" -x set "$key=$wanted"
+        }
+        set_if_different "$section" mount
+        set_if_different "$section.uuid" '{{ item.uuid }}'
+        set_if_different "$section.target" \
+          '{{ item.target | default('/opt') }}'
+        set_if_different "$section.fstype" \
+          '{{ item.filesystem | default('ext4') }}'
+        set_if_different "$section.options" \
+          '{{ item.options | default('') }}'
+        set_if_different "$section.enabled" 1
 
         pending="$(uci -P "$delta_dir" -x changes fstab)"
         if [ -n "$pending" ]; then
