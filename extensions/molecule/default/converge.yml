@@ -455,7 +455,7 @@
         session="$(jsonfilter -s "$probe" \
           -e '@.ubus_rpc_session' 2>/dev/null || true)"
         if [ -z "$session" ]; then
-          /sbin/rpcd -s /var/run/ubus/ubus.sock -t 30 &
+          /sbin/rpcd -s /var/run/ubus/ubus.sock -t 30 </dev/null >/dev/null 2>&1 &
           attempt=0
           while [ -z "$session" ] && [ "$attempt" -lt 5 ]; do
             probe="$(ubus call session create 2>/dev/null || true)"
