@@ -407,7 +407,7 @@
       action: "community.openwrt.{{ openwrt_package_manager }}"
       args:
         name:
-          - rpcd-mod-uci
+          - rpcd
           - jsonfilter
           - ubus
         state: present
