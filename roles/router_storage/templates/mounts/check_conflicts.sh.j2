@@ -60,9 +60,15 @@ current_label="$(printf '%s\n' "$block_line" | awk '
     start = index($0, "LABEL=\"")
     if (!start) next
     label = substr($0, start + 7)
+    version_pos = index(label, "\" VERSION=")
+    mount_pos = index(label, "\" MOUNT=")
+    type_pos = index(label, "\" TYPE=")
     if (gsub(/\" VERSION=/, "&", label) > 1 ||
         gsub(/\" MOUNT=/, "&", label) > 1 ||
-        gsub(/\" TYPE=/, "&", label) > 1) {
+        gsub(/\" TYPE=/, "&", label) > 1 ||
+        (mount_pos && (!version_pos || mount_pos < version_pos)) ||
+        (type_pos && ((version_pos && type_pos < version_pos) ||
+                      (mount_pos && type_pos < mount_pos)))) {
       print "Ambiguous block-info label metadata" > "/dev/stderr"
       exit 1
     }
