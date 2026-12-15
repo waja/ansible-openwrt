@@ -434,6 +434,14 @@
         state: present
         update_cache: true
 
+    - name: Verify jsonfilter extracts UCI RPC section metadata
+      ansible.builtin.raw: |
+        set -eu
+        payload='{"values":{".type":"mount","uuid":"test"}}'
+        actual="$(jsonfilter -s "$payload" -e '@.values[".type"]')"
+        [ "$actual" = mount ]
+      changed_when: false
+
     - name: Stage an unrelated administrator fstab change
       community.openwrt.uci:
         command: section
