@@ -9,127 +9,119 @@
       echo "Unable to back up /etc/config/fstab" >&2
       exit 1
     fi
-    if ! snapshot_dir="$(mktemp -d /tmp/router-storage-source.XXXXXX)"; then
-      rm -f "$backup"
-      echo "Unable to create the fstab snapshot directory" >&2
-      exit 1
-    fi
-    if ! snapshot="$(mktemp /tmp/router-storage-fstab.XXXXXX)"; then
-      rm -f "$backup"
-      rm -rf "$snapshot_dir"
-      echo "Unable to create the fstab snapshot file" >&2
-      exit 1
-    fi
-    if ! mkdir "$snapshot_dir/delta" ||
-      ! cp "$backup" "$snapshot_dir/fstab" ||
-      ! uci -c "$snapshot_dir" -P "$snapshot_dir/delta" -x \
-        -q show fstab > "$snapshot"; then
-      rm -f "$backup" "$snapshot"
-      rm -rf "$snapshot_dir"
-      echo "Unable to snapshot the backed-up fstab configuration" >&2
-      exit 1
-    fi
-    rm -rf "$snapshot_dir"
-    printf '%s\n%s\n' "$backup" "$snapshot"
+    printf '%s\n' "$backup"
   register: router_storage_fstab_backup_result
   changed_when: false
 
-- name: Store the fstab backup paths
+- name: Store the fstab backup path
   ansible.builtin.set_fact:
     router_storage_fstab_backup: >-
-      {{ router_storage_fstab_backup_result.stdout_lines[0] }}
-    router_storage_fstab_snapshot: >-
-      {{ router_storage_fstab_backup_result.stdout_lines[1] }}
+      {{ router_storage_fstab_backup_result.stdout | trim }}
 
 - name: Persist the external storage mount safely
   block:
     - name: Stage and commit only the managed external mount section
       ansible.builtin.raw: |
         set -eu
-        section='fstab.router_storage_{{ item.name }}'
+        section='router_storage_{{ item.name }}'
         backup='{{ router_storage_fstab_backup }}'
-        snapshot='{{ router_storage_fstab_snapshot }}'
-        delta_dir=""
-        current=""
+        session=""
         cleanup() {
-          [ -z "$current" ] || rm -f "$current"
-          [ -z "$delta_dir" ] || rm -rf "$delta_dir"
+          [ -z "$session" ] || ubus call session destroy \
+            "{\"ubus_rpc_session\":\"$session\"}" >/dev/null 2>&1 || true
         }
         trap cleanup 0
 
-        # Use a private UCI delta directory. The shared /tmp/.uci delta may
-        # contain changes staged by an administrator or another process.
-        delta_dir="$(mktemp -d /tmp/router-storage-uci.XXXXXX)"
-        set_if_different() {
-          key="$1"
-          wanted="$2"
-          actual="$(uci -P "$delta_dir" -x -q get "$key" 2>/dev/null || true)"
-          [ "$actual" = "$wanted" ] ||
-            uci -P "$delta_dir" -x set "$key=$wanted"
+        # A dedicated rpcd UCI session gets its own delta directory, separate
+        # from /tmp/.uci and changes staged by other users or processes.
+        session="$(ubus call session create |
+          jsonfilter -e '@.ubus_rpc_session')"
+        [ -n "$session" ] || {
+          echo "Unable to create an isolated UCI session" >&2
+          exit 1
         }
-        set_if_different "$section" mount
-        set_if_different "$section.uuid" '{{ item.uuid }}'
-        set_if_different "$section.target" \
-          '{{ item.target | default('/opt') }}'
-        set_if_different "$section.fstype" \
-          '{{ item.filesystem | default('ext4') }}'
-        set_if_different "$section.options" \
-          '{{ item.options | default('') }}'
-        set_if_different "$section.enabled" 1
+        ubus call session grant \
+          "{\"ubus_rpc_session\":\"$session\",\"scope\":\"uci\","\
+          "\"objects\":[[\"fstab\",\"read\"],[\"fstab\",\"write\"]]}" \
+          >/dev/null
 
-        pending="$(uci -P "$delta_dir" -x changes fstab)"
-        if [ -n "$pending" ]; then
-          uci -P "$delta_dir" -x commit fstab
+        get_payload="{\"config\":\"fstab\",\"section\":\"$section\","\
+          "\"ubus_rpc_session\":\"$session\"}"
+        current="$(ubus call uci get "$get_payload" 2>/dev/null || true)"
+        actual_type="$(printf '%s\n' "$current" |
+          jsonfilter -e '@.values[".type"]' 2>/dev/null || true)"
+        actual_uuid="$(printf '%s\n' "$current" |
+          jsonfilter -e '@.values.uuid' 2>/dev/null || true)"
+        actual_target="$(printf '%s\n' "$current" |
+          jsonfilter -e '@.values.target' 2>/dev/null || true)"
+        actual_fstype="$(printf '%s\n' "$current" |
+          jsonfilter -e '@.values.fstype' 2>/dev/null || true)"
+        actual_options="$(printf '%s\n' "$current" |
+          jsonfilter -e '@.values.options' 2>/dev/null || true)"
+        actual_enabled="$(printf '%s\n' "$current" |
+          jsonfilter -e '@.values.enabled' 2>/dev/null || true)"
+
+        if [ -n "$actual_type" ] && [ "$actual_type" != mount ]; then
+          echo "fstab section $section exists but is not a mount section" >&2
+          exit 1
         fi
 
-        current="$(mktemp /tmp/router-storage-fstab-current.XXXXXX)"
-        uci -P "$delta_dir" -x -q show fstab > "$current"
-        while IFS= read -r line; do
-          case "$line" in
-            "$section="*|"$section."*) continue ;;
-          esac
-          if ! grep -F -x "$line" "$current" >/dev/null; then
-            echo "Committed fstab is missing an existing entry: $line" >&2
-            exit 1
+        changed=0
+        if [ "$actual_type" != mount ] ||
+          [ "$actual_uuid" != '{{ item.uuid }}' ] ||
+          [ "$actual_target" != '{{ item.target | default('/opt') }}' ] ||
+          [ "$actual_fstype" != '{{ item.filesystem | default('ext4') }}' ] ||
+          [ "$actual_options" != '{{ item.options | default('') }}' ] ||
+          [ "$actual_enabled" != 1 ]; then
+          changed=1
+          if [ "$actual_type" = mount ]; then
+            payload="$(cat <<'EOF'
+        {"config":"fstab","section":"{{ 'router_storage_' ~ item.name }}","values":{"uuid":{{ item.uuid | to_json }},"target":{{ (item.target | default('/opt')) | to_json }},"fstype":{{ (item.filesystem | default('ext4')) | to_json }},"options":{{ (item.options | default('')) | to_json }},"enabled":"1"}}
+        EOF
+        )"
+            payload="\${payload%}}"
+            payload="\${payload},\"ubus_rpc_session\":\"$session\"}"
+            ubus call uci set "$payload" >/dev/null
+          else
+            payload="$(cat <<'EOF'
+        {"config":"fstab","type":"mount","name":"{{ 'router_storage_' ~ item.name }}","values":{"uuid":{{ item.uuid | to_json }},"target":{{ (item.target | default('/opt')) | to_json }},"fstype":{{ (item.filesystem | default('ext4')) | to_json }},"options":{{ (item.options | default('')) | to_json }},"enabled":"1"}}
+        EOF
+        )"
+            payload="\${payload%}}"
+            payload="\${payload},\"ubus_rpc_session\":\"$session\"}"
+            ubus call uci add "$payload" >/dev/null
           fi
-        done < "$snapshot"
-
-        actual="$(uci -P "$delta_dir" -x -q get "$section")"
-        [ "$actual" = mount ] || {
-          echo "Committed fstab mount section is missing" >&2
-          exit 1
-        }
-        actual="$(uci -P "$delta_dir" -x -q get "$section.uuid")"
-        [ "$actual" = '{{ item.uuid }}' ] || {
-          echo "Committed fstab UUID does not match" >&2
-          exit 1
-        }
-        actual="$(uci -P "$delta_dir" -x -q get "$section.target")"
-        [ "$actual" = '{{ item.target | default('/opt') }}' ] || {
-          echo "Committed fstab target does not match" >&2
-          exit 1
-        }
-        actual="$(uci -P "$delta_dir" -x -q get "$section.fstype")"
-        [ "$actual" = '{{ item.filesystem | default('ext4') }}' ] || {
-          echo "Committed fstab filesystem does not match" >&2
-          exit 1
-        }
-        actual="$(uci -P "$delta_dir" -x -q get "$section.enabled")"
-        [ "$actual" = 1 ] || {
-          echo "Committed fstab mount is not enabled" >&2
-          exit 1
-        }
-        expected_options='{{ item.options | default('') }}'
-        if [ -n "$expected_options" ]; then
-          actual="$(uci -P "$delta_dir" -x -q get "$section.options")"
-          [ "$actual" = "$expected_options" ] || {
-            echo "Committed fstab options do not match" >&2
-            exit 1
-          }
+          ubus call uci commit \
+            "{\"config\":\"fstab\",\"ubus_rpc_session\":\"$session\"}" \
+            >/dev/null
         fi
 
-        rm -f "$backup" "$snapshot"
-        if [ -n "$pending" ]; then
+        verified="$(ubus call uci get "$get_payload")"
+        actual_type="$(printf '%s\n' "$verified" |
+          jsonfilter -e '@.values[".type"]')"
+        actual_uuid="$(printf '%s\n' "$verified" |
+          jsonfilter -e '@.values.uuid')"
+        actual_target="$(printf '%s\n' "$verified" |
+          jsonfilter -e '@.values.target')"
+        actual_fstype="$(printf '%s\n' "$verified" |
+          jsonfilter -e '@.values.fstype')"
+        actual_options="$(printf '%s\n' "$verified" |
+          jsonfilter -e '@.values.options')"
+        actual_enabled="$(printf '%s\n' "$verified" |
+          jsonfilter -e '@.values.enabled')"
+
+        [ "$actual_type" = mount ] &&
+          [ "$actual_uuid" = '{{ item.uuid }}' ] &&
+          [ "$actual_target" = '{{ item.target | default('/opt') }}' ] &&
+          [ "$actual_fstype" = '{{ item.filesystem | default('ext4') }}' ] &&
+          [ "$actual_options" = '{{ item.options | default('') }}' ] &&
+          [ "$actual_enabled" = 1 ] || {
+          echo "Committed fstab mount section does not match the request" >&2
+          exit 1
+        }
+
+        rm -f "$backup"
+        if [ "$changed" -eq 1 ]; then
           echo committed=1
         fi
       register: router_storage_mount_commit
@@ -140,8 +132,6 @@
       ansible.builtin.raw: |
         set -eu
         backup='{{ router_storage_fstab_backup }}'
-        snapshot='{{ router_storage_fstab_snapshot }}'
-        rm -f "$snapshot"
         if [ -f "$backup" ]; then
           echo "preserved_backup=$backup"
         else
