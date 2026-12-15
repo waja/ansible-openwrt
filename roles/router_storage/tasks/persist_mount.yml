@@ -32,6 +32,12 @@
         }
         trap cleanup 0
 
+        # Start rpcd if it is installed but not currently running.
+        if ! ubus list session >/dev/null 2>&1; then
+          /etc/init.d/rpcd start
+        fi
+        ubus list uci >/dev/null
+
         # A dedicated rpcd UCI session gets its own delta directory, separate
         # from /tmp/.uci and changes staged by other users or processes.
         session="$(ubus call session create |
