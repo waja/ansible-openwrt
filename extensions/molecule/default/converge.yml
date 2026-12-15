@@ -226,7 +226,9 @@
           #!/bin/sh
           case "$ROUTER_STORAGE_MOLECULE_MODE" in
             ambiguous-label)
-              printf '%s: UUID="%s" LABEL="a" MOUNT="b" VERSION="1.0" TYPE="ext4"\n' \
+              format='%s: UUID="%s" LABEL="a" MOUNT="b" VERSION="1.0" '
+              format="${format}TYPE=\\"ext4\\"\\n"
+              printf "$format" /dev/sda1 \
                 /dev/sda1 aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
               ;;
             *)
