@@ -56,12 +56,24 @@
         get_format="${get_format}"'"ubus_rpc_session":"%s"}'
         get_payload="$(printf "$get_format" "$section" "$session")"
         current="$(ubus call uci get "$get_payload" 2>/dev/null || true)"
-        actual_type="$(jsonfilter -s "$current" -e '@.values[".type"]' 2>/dev/null || true)"
-        actual_uuid="$(jsonfilter -s "$current" -e '@.values.uuid' 2>/dev/null || true)"
-        actual_target="$(jsonfilter -s "$current" -e '@.values.target' 2>/dev/null || true)"
-        actual_fstype="$(jsonfilter -s "$current" -e '@.values.fstype' 2>/dev/null || true)"
-        actual_options="$(jsonfilter -s "$current" -e '@.values.options' 2>/dev/null || true)"
-        actual_enabled="$(jsonfilter -s "$current" -e '@.values.enabled' 2>/dev/null || true)"
+        actual_type="$(
+          jsonfilter -s "$current" -e '@.values[".type"]' 2>/dev/null || true
+        )"
+        actual_uuid="$(
+          jsonfilter -s "$current" -e '@.values.uuid' 2>/dev/null || true
+        )"
+        actual_target="$(
+          jsonfilter -s "$current" -e '@.values.target' 2>/dev/null || true
+        )"
+        actual_fstype="$(
+          jsonfilter -s "$current" -e '@.values.fstype' 2>/dev/null || true
+        )"
+        actual_options="$(
+          jsonfilter -s "$current" -e '@.values.options' 2>/dev/null || true
+        )"
+        actual_enabled="$(
+          jsonfilter -s "$current" -e '@.values.enabled' 2>/dev/null || true
+        )"
 
         if [ -n "$actual_type" ] && [ "$actual_type" != mount ]; then
           echo "fstab section $section exists but is not a mount section" >&2
@@ -121,12 +133,24 @@
         fi
 
         verified="$(ubus call uci get "$get_payload")"
-        actual_type="$(jsonfilter -s "$verified" -e '@.values[".type"]')"
-        actual_uuid="$(jsonfilter -s "$verified" -e '@.values.uuid')"
-        actual_target="$(jsonfilter -s "$verified" -e '@.values.target')"
-        actual_fstype="$(jsonfilter -s "$verified" -e '@.values.fstype')"
-        actual_options="$(jsonfilter -s "$verified" -e '@.values.options')"
-        actual_enabled="$(jsonfilter -s "$verified" -e '@.values.enabled')"
+        actual_type="$(
+          jsonfilter -s "$verified" -e '@.values[".type"]'
+        )"
+        actual_uuid="$(
+          jsonfilter -s "$verified" -e '@.values.uuid'
+        )"
+        actual_target="$(
+          jsonfilter -s "$verified" -e '@.values.target'
+        )"
+        actual_fstype="$(
+          jsonfilter -s "$verified" -e '@.values.fstype'
+        )"
+        actual_options="$(
+          jsonfilter -s "$verified" -e '@.values.options'
+        )"
+        actual_enabled="$(
+          jsonfilter -s "$verified" -e '@.values.enabled'
+        )"
 
         [ "$actual_type" = mount ] &&
           [ "$actual_uuid" = '{{ item.uuid }}' ] &&
