@@ -406,10 +406,7 @@
     - name: Install prerequisites for isolated UCI session tests
       action: "community.openwrt.{{ openwrt_package_manager }}"
       args:
-        name:
-          - rpcd
-          - jsonfilter
-          - ubus
+        name: rpcd,jsonfilter,ubus
         state: present
         update_cache: true
 
