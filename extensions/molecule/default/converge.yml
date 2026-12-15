@@ -403,6 +403,29 @@
         that:
           - "'device=/dev/sda1' in router_storage_uuid_parser_probe.stdout"
 
+    - name: Install prerequisites for isolated UCI session tests
+      action: "community.openwrt.{{ openwrt_package_manager }}"
+      args:
+        name:
+          - rpcd-mod-uci
+          - jsonfilter
+          - ubus
+        state: present
+        update_cache: true
+
+    - name: Stage an unrelated administrator fstab change
+      community.openwrt.uci:
+        command: section
+        config: fstab
+        type: mount
+        name: molecule_admin_pending
+        value:
+          uuid: bbbbbbbb-cccc-dddd-eeee-ffffffffffff
+          target: /mnt/admin-pending
+          fstype: ext4
+          enabled: '0'
+        autocommit: false
+
     - name: Persist a mocked external filesystem mount
       ansible.builtin.include_tasks: >-
         {{ playbook_dir }}/../../../roles/router_storage/tasks/persist_mount.yml
@@ -413,6 +436,20 @@
           target: /mnt/molecule
           filesystem: ext4
           options: ''
+
+    - name: Verify the isolated mount commit leaves administrator changes staged
+      ansible.builtin.raw: |
+        set -eu
+        pending="$(uci changes fstab)"
+        printf '%s\n' "$pending" |
+          grep -F 'fstab.molecule_admin_pending=mount' >/dev/null
+        if grep -F "config mount 'molecule_admin_pending'" \
+          /etc/config/fstab >/dev/null; then
+          echo "Administrator's staged fstab section was committed" >&2
+          exit 1
+        fi
+        uci revert fstab
+      changed_when: false
 
     - name: Read the mocked external mount fstab section
       community.openwrt.uci:
