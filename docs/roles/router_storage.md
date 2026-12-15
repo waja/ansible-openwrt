@@ -127,12 +127,14 @@ to the filesystem support managed by the role:
         packages:
           - kmod-mmc-mtk
 
-The role installs `block-mount`, the required filesystem packages, and
-the explicitly requested hardware-specific packages before device
-discovery. The package manager resolves dependencies such as `kmod-mmc`
-for `kmod-mmc-mtk`. It runs `/sbin/kmodloader` so newly installed modules
-are available immediately; a reboot is not required for this step. It then
-checks the UUID, filesystem, fstab conflicts, and target directory.
+The role installs `block-mount`, `rpcd-mod-uci`, `jsonfilter`, the
+required filesystem packages, and the explicitly requested hardware-specific
+packages before device discovery. The UCI RPC packages allow persistence to
+use a short-lived, isolated UCI session rather than committing changes staged
+by another process. The package manager resolves dependencies such as
+`kmod-mmc` for `kmod-mmc-mtk`. It runs `/sbin/kmodloader` so newly installed
+modules are available immediately; a reboot is not required for this step.
+It then checks the UUID, filesystem, fstab conflicts, and target directory.
 Each verified mount is persisted immediately in its named section in
 `/etc/config/fstab`.
 It enables the fstab init service for subsequent boots. At runtime it mounts
@@ -202,7 +204,11 @@ hardware test has already passed.
 
 Each mount is persisted immediately after successful verification. If a later
 entry fails, earlier successful mounts therefore retain their boot
-configuration. If post-mount verification fails, the role attempts to
+configuration. If fstab persistence fails, the role keeps the current
+`/etc/config/fstab` and retains a backup instead of replacing the whole file;
+this avoids overwriting changes committed concurrently by another writer.
+Inspect the managed section and compare it with the reported backup before
+retrying. If post-mount verification fails, the role attempts to
 unmount a mount created by the current invocation. If the unmount fails,
 for example because the target is busy, a warning is logged and the mount
 stays active. Check for that warning and unmount the target after resolving
