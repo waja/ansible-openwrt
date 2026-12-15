@@ -20,8 +20,10 @@
       echo "Unable to create the fstab snapshot file" >&2
       exit 1
     fi
-    if ! cp "$backup" "$snapshot_dir/fstab" ||
-      ! uci -c "$snapshot_dir" -q show fstab > "$snapshot"; then
+    if ! mkdir "$snapshot_dir/delta" ||
+      ! cp "$backup" "$snapshot_dir/fstab" ||
+      ! uci -c "$snapshot_dir" -P "$snapshot_dir/delta" -x \
+        -q show fstab > "$snapshot"; then
       rm -f "$backup" "$snapshot"
       rm -rf "$snapshot_dir"
       echo "Unable to snapshot the backed-up fstab configuration" >&2
@@ -41,40 +43,41 @@
 
 - name: Persist the external storage mount safely
   block:
-    - name: Configure persistent external storage mount
-      community.openwrt.uci:
-        command: section
-        config: fstab
-        type: mount
-        name: "router_storage_{{ item.name }}"
-        value:
-          uuid: "{{ item.uuid }}"
-          target: "{{ item.target | default('/opt') }}"
-          fstype: "{{ item.filesystem | default('ext4') }}"
-          options: "{{ item.options | default('') }}"
-          enabled: '1'
-        replace: true
-        autocommit: false
-
-    - name: Commit and verify the external storage mount
+    - name: Stage and commit only the managed external mount section
       ansible.builtin.raw: |
         set -eu
         section='fstab.router_storage_{{ item.name }}'
         backup='{{ router_storage_fstab_backup }}'
         snapshot='{{ router_storage_fstab_snapshot }}'
+        delta_dir=""
         current=""
         cleanup() {
           [ -z "$current" ] || rm -f "$current"
+          [ -z "$delta_dir" ] || rm -rf "$delta_dir"
         }
         trap cleanup 0
 
-        pending="$(uci changes fstab)"
+        # Use a private UCI delta directory. The shared /tmp/.uci delta may
+        # contain changes staged by an administrator or another process.
+        delta_dir="$(mktemp -d /tmp/router-storage-uci.XXXXXX)"
+        uci -P "$delta_dir" -x set "$section=mount"
+        uci -P "$delta_dir" -x set \
+          "$section.uuid={{ item.uuid }}"
+        uci -P "$delta_dir" -x set \
+          "$section.target={{ item.target | default('/opt') }}"
+        uci -P "$delta_dir" -x set \
+          "$section.fstype={{ item.filesystem | default('ext4') }}"
+        uci -P "$delta_dir" -x set \
+          "$section.options={{ item.options | default('') }}"
+        uci -P "$delta_dir" -x set "$section.enabled=1"
+
+        pending="$(uci -P "$delta_dir" -x changes fstab)"
         if [ -n "$pending" ]; then
-          uci commit fstab
+          uci -P "$delta_dir" -x commit fstab
         fi
 
         current="$(mktemp /tmp/router-storage-fstab-current.XXXXXX)"
-        uci -q show fstab > "$current"
+        uci -P "$delta_dir" -x -q show fstab > "$current"
         while IFS= read -r line; do
           case "$line" in
             "$section="*|"$section."*) continue ;;
@@ -85,34 +88,34 @@
           fi
         done < "$snapshot"
 
-        actual="$(uci -q get "$section")"
+        actual="$(uci -P "$delta_dir" -x -q get "$section")"
         [ "$actual" = mount ] || {
           echo "Committed fstab mount section is missing" >&2
           exit 1
         }
-        actual="$(uci -q get "$section.uuid")"
+        actual="$(uci -P "$delta_dir" -x -q get "$section.uuid")"
         [ "$actual" = '{{ item.uuid }}' ] || {
           echo "Committed fstab UUID does not match" >&2
           exit 1
         }
-        actual="$(uci -q get "$section.target")"
+        actual="$(uci -P "$delta_dir" -x -q get "$section.target")"
         [ "$actual" = '{{ item.target | default('/opt') }}' ] || {
           echo "Committed fstab target does not match" >&2
           exit 1
         }
-        actual="$(uci -q get "$section.fstype")"
+        actual="$(uci -P "$delta_dir" -x -q get "$section.fstype")"
         [ "$actual" = '{{ item.filesystem | default('ext4') }}' ] || {
           echo "Committed fstab filesystem does not match" >&2
           exit 1
         }
-        actual="$(uci -q get "$section.enabled")"
+        actual="$(uci -P "$delta_dir" -x -q get "$section.enabled")"
         [ "$actual" = 1 ] || {
           echo "Committed fstab mount is not enabled" >&2
           exit 1
         }
         expected_options='{{ item.options | default('') }}'
         if [ -n "$expected_options" ]; then
-          actual="$(uci -q get "$section.options")"
+          actual="$(uci -P "$delta_dir" -x -q get "$section.options")"
           [ "$actual" = "$expected_options" ] || {
             echo "Committed fstab options do not match" >&2
             exit 1
@@ -127,170 +130,27 @@
       changed_when: "'committed=1' in router_storage_mount_commit.stdout"
 
   rescue:
-    - name: Restore fstab only when unrelated entries are unchanged
+    - name: Preserve fstab and report the recovery backup
       ansible.builtin.raw: |
         set -eu
         backup='{{ router_storage_fstab_backup }}'
         snapshot='{{ router_storage_fstab_snapshot }}'
-        section='fstab.router_storage_{{ item.name }}'
-        current=""
-        cleanup() {
-          [ -z "$current" ] || rm -f "$current"
-        }
-        trap cleanup 0
-
-        revert_and_verify() {
-          uci -q revert "$section" >/dev/null 2>&1 || true
-          if ! pending="$(uci -q changes fstab 2>/dev/null)"; then
-            echo "Unable to verify pending fstab changes after revert" >&2
-            return 1
-          fi
-          if printf '%s\n' "$pending" | grep -E \
-            "^(add|set|delete|rename|reorder) ${section}([.=]|$)" \
-            >/dev/null; then
-            echo "Staged changes remain for $section" >&2
-            return 1
-          fi
-          return 0
-        }
-
-        if [ ! -f "$backup" ] || ! current="$(mktemp \
-          /tmp/router-storage-fstab-recovery.XXXXXX)"; then
-          if ! revert_and_verify; then
-            echo "revert_failed=1"
-            echo "preserved_backup=$backup"
-            exit 0
-          fi
-          rm -f "$snapshot"
-          echo "Unable to inspect fstab safely; preserving backup: $backup" >&2
-          echo "preserved_backup=$backup"
-          exit 0
-        fi
-
-        if ! uci -q show fstab > "$current"; then
-          if ! revert_and_verify; then
-            echo "revert_failed=1"
-            echo "preserved_backup=$backup"
-            exit 0
-          fi
-          rm -f "$snapshot"
-          echo "Current fstab cannot be parsed; preserving it and" \
-            "backup: $backup" >&2
-          echo "preserved_backup=$backup"
-          exit 0
-        fi
-
-        unrelated_changes=0
-        while IFS= read -r line; do
-          case "$line" in
-            "$section="*|"$section."*) continue ;;
-          esac
-          if ! grep -F -x "$line" "$current" >/dev/null; then
-            unrelated_changes=1
-            break
-          fi
-        done < "$snapshot"
-
-        if [ "$unrelated_changes" -eq 0 ]; then
-          while IFS= read -r line; do
-            case "$line" in
-              "$section="*|"$section."*) continue ;;
-            esac
-            if ! grep -F -x "$line" "$snapshot" >/dev/null; then
-              unrelated_changes=1
-              break
-            fi
-          done < "$current"
-        fi
-
-        if [ "$unrelated_changes" -ne 0 ]; then
-          if ! revert_and_verify; then
-            echo "revert_failed=1"
-            echo "preserved_backup=$backup"
-            exit 0
-          fi
-          rm -f "$snapshot"
-          echo "Unrelated fstab changes detected; preserving current" \
-            "fstab and backup: $backup" >&2
-          echo "preserved_backup=$backup"
-          exit 0
-        fi
-
-        if ! revert_and_verify; then
-          echo "revert_failed=1"
-          echo "preserved_backup=$backup"
-          exit 0
-        fi
-
-        # Re-read immediately before restoring: a commit made after the first
-        # recovery read must not be overwritten by the older backup.
-        verify="$(mktemp /tmp/router-storage-fstab-verify.XXXXXX)"
-        if ! uci -q show fstab > "$verify"; then
-          rm -f "$verify"
-          if ! revert_and_verify; then
-            echo "revert_failed=1"
-            echo "preserved_backup=$backup"
-            exit 0
-          fi
-          rm -f "$snapshot"
-          echo "Unable to recheck fstab before recovery;" \\
-            "preserving backup: $backup" >&2
-          echo "preserved_backup=$backup"
-          exit 0
-        fi
-        verify_changes=0
-        while IFS= read -r line; do
-          case "$line" in
-            "$section="*|"$section."*) continue ;;
-          esac
-          if ! grep -F -x "$line" "$verify" >/dev/null; then
-            verify_changes=1
-            break
-          fi
-        done < "$snapshot"
-        if [ "$verify_changes" -eq 0 ]; then
-          while IFS= read -r line; do
-            case "$line" in
-              "$section="*|"$section."*) continue ;;
-            esac
-            if ! grep -F -x "$line" "$snapshot" >/dev/null; then
-              verify_changes=1
-              break
-            fi
-          done < "$verify"
-        fi
-        rm -f "$verify"
-        if [ "$verify_changes" -ne 0 ]; then
-          if ! revert_and_verify; then
-            echo "revert_failed=1"
-            echo "preserved_backup=$backup"
-            exit 0
-          fi
-          rm -f "$snapshot"
-          echo "Unrelated fstab changes detected immediately before" \\
-            "recovery; preserving current fstab and backup: $backup" >&2
-          echo "preserved_backup=$backup"
-          exit 0
-        fi
-        mv -f "$backup" /etc/config/fstab
         rm -f "$snapshot"
-        echo restored=1
+        if [ -f "$backup" ]; then
+          echo "preserved_backup=$backup"
+        else
+          echo "backup_missing=$backup"
+        fi
+        echo "current_fstab_preserved=1"
       register: router_storage_fstab_recovery
-      changed_when: "'restored=1' in router_storage_fstab_recovery.stdout"
+      changed_when: false
 
     - name: Report external mount persistence failure
       ansible.builtin.fail:
         msg: >-
           Persisting external mount {{ item.name }} failed.
-          {% if 'restored=1' in router_storage_fstab_recovery.stdout %}
-          The previous /etc/config/fstab was restored.
-          {% elif 'revert_failed=1' in router_storage_fstab_recovery.stdout %}
-          The current /etc/config/fstab and recovery backup were preserved,
-          but staged UCI changes could not be safely reverted or verified.
-          The backup is at {{ router_storage_fstab_backup }}.
-          {% else %}
-          The current /etc/config/fstab was preserved because unrelated changes
-          or an unverifiable state were detected. The recovery backup remains
-          at {{ router_storage_fstab_backup }}.
-          {% endif %}
-          Check the preceding error before retrying.
+          The current /etc/config/fstab was preserved; automatic whole-file
+          rollback is intentionally avoided because another writer may have
+          committed unrelated changes concurrently.
+          Inspect the managed section and compare it with the retained backup
+          at {{ router_storage_fstab_backup }} before retrying.
