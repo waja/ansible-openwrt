@@ -32,20 +32,23 @@
         }
         trap cleanup 0
 
-        # Start rpcd if it is installed but not currently running.
-        if ! ubus list session >/dev/null 2>&1; then
+        # Create a unique rpcd session, starting rpcd if it is not running.
+        session_response="$(ubus call session create 2>/dev/null || true)"
+        session="$(jsonfilter -s "$session_response" \
+          -e '@.ubus_rpc_session' 2>/dev/null || true)"
+        if [ -z "$session" ]; then
           /etc/init.d/rpcd start
+          session_response="$(ubus call session create)"
+          session="$(jsonfilter -s "$session_response" \
+            -e '@.ubus_rpc_session')"
         fi
-        ubus list uci >/dev/null
-
-        # A dedicated rpcd UCI session gets its own delta directory, separate
-        # from /tmp/.uci and changes staged by other users or processes.
-        session="$(ubus call session create |
-          jsonfilter -e '@.ubus_rpc_session')"
         [ -n "$session" ] || {
           echo "Unable to create an isolated UCI session" >&2
           exit 1
         }
+
+        # A dedicated rpcd UCI session gets its own delta directory, separate
+        # from /tmp/.uci and changes staged by other users or processes.
         grant_format='{"ubus_rpc_session":"%s","scope":"uci",'
         grant_format="${grant_format}"'"objects":[["fstab","read"],'
         grant_format="${grant_format}"'["fstab","write"]]}'
