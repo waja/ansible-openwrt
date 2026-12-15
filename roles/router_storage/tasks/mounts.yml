@@ -92,7 +92,7 @@
   action: "community.openwrt.{{ openwrt_package_manager }}"
   args:
     name: >-
-      {{ (['block-mount', 'coreutils-stat', 'rpcd-mod-uci', 'jsonfilter', 'ubus'] +
+      {{ (['block-mount', 'coreutils-stat', 'rpcd', 'jsonfilter', 'ubus'] +
           (['btrfs-progs']
            if 'btrfs' in (router_storage_mounts
                          | map(attribute='filesystem', default='ext4')
