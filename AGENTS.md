@@ -45,7 +45,7 @@ warns on PRs that target `master` and adds the `needs-rebase` label.
 - `roles/router_tailscale/` – configures the Tailscale daemon and optional
   non-interactive tailnet authentication
 - `roles/router_package_audit/` – optional comparison with a saved baseline
-- `roles/router_storage/` – read-only root storage detection and opt-in expansion
+- `roles/router_storage/` – root storage detection, expansion, and mounts
 - `roles/router_owut/` – optional read-only firmware update checks for
   OpenWrt 25.12+
 - `roles/<role_name>/` – roles with `tasks/main.yml` and
@@ -68,7 +68,7 @@ warns on PRs that target `master` and adds the `needs-rebase` label.
 - `.github/workflows/molecule.yml` – main Ansible/Molecule CI pipeline
 - `.github/workflows/forward-compatibility.yml` – scheduled Ansible and
   ansible-lint pre-release tests
-- `.github/workflows/script-tests.yml` – state-discovery script smoke tests
+- `.github/workflows/script-tests.yml` – shell and storage script smoke tests
 - `.github/workflows/pr-base-check.yml` – warns on PRs targeting `master`
 
 The repository is **not** a full Ansible collection. There is no
@@ -113,6 +113,10 @@ or CI workflows.
   `scripts/tests/test-owrt-extra-runtime.sh`. Any other changed path runs
   Molecule. An empty or unavailable diff, or a failed diff command, also
   runs Molecule.
+- `script-tests.yml` also covers
+  `roles/router_storage/templates/mounts/**` and
+  `scripts/tests/test-router-storage-mount-options.sh`. These paths run
+  the script tests and still run Molecule; they are not Molecule exemptions.
 - Discovery scripts use the `owrt-` filename prefix directly under
   `scripts/`. Discovery shell test filenames include `owrt` under
   `scripts/tests/`. These naming conventions identify discovery files but
@@ -718,8 +722,9 @@ Workflow: `.github/workflows/forward-compatibility.yml`.
 
 - The workflow starts for all pull requests and pushes to
   `development`/`master`. A local full-history Git diff gates the test job
-  to changes under `scripts/**`, the shared OpenWrt version matrix, the
-  image action, or this workflow file. It also supports manual dispatch.
+  to changes under `scripts/**`, router-storage mount templates/tests,
+  the shared OpenWrt version matrix, the image action, or this workflow.
+  It also supports manual dispatch.
 - Runs shell syntax and command-line smoke tests for
   `scripts/owrt-extra.sh` in every configured regular release image, using
   the shared OpenWrt-version matrix and image action.
@@ -730,9 +735,10 @@ Workflow: `.github/workflows/forward-compatibility.yml`.
   `scripts/owrt-extra.sh`, `scripts/owrt-extra-runtime.sh`,
   `scripts/tests/owrt-extra-failure-tests.sh`,
   `scripts/tests/test-owrt-extra-cli.sh`, and
-  `scripts/tests/test-owrt-extra-runtime.sh`. Other files matching the
-  discovery naming convention still run Molecule. All scripts remain covered
-  by the separate ShellCheck job.
+  `scripts/tests/test-owrt-extra-runtime.sh`. The workflow also tests the
+  router-storage mount-option helper and runs when its templates or tests
+  change. Other files matching the discovery naming convention still run
+  Molecule. All scripts remain covered by the separate ShellCheck job.
 
 ### Script and documentation lint (`.github/workflows/lint-scripts-docs.yml`)
 

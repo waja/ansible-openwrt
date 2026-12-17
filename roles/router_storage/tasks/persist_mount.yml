@@ -1,0 +1,217 @@
+# roles/router_storage/tasks/persist_mount.yml
+---
+- name: Back up the current fstab before staging an external mount
+  ansible.builtin.raw: |
+    set -eu
+    backup="$(mktemp /etc/config/.fstab.router-storage.XXXXXX)"
+    if ! cp -p /etc/config/fstab "$backup"; then
+      rm -f "$backup"
+      echo "Unable to back up /etc/config/fstab" >&2
+      exit 1
+    fi
+    printf '%s\n' "$backup"
+  register: router_storage_fstab_backup_result
+  changed_when: false
+
+- name: Store the fstab backup path
+  ansible.builtin.set_fact:
+    router_storage_fstab_backup: >-
+      {{ router_storage_fstab_backup_result.stdout | trim }}
+
+- name: Persist the external storage mount safely
+  block:
+    - name: Stage and commit only the managed external mount section
+      ansible.builtin.raw: |
+        set -eu
+        section='router_storage_{{ item.name }}'
+        backup='{{ router_storage_fstab_backup }}'
+        session=""
+        cleanup() {
+          [ -z "$session" ] || ubus call session destroy \
+            "{\"ubus_rpc_session\":\"$session\"}" >/dev/null 2>&1 || true
+        }
+        trap cleanup 0
+
+        # Create a unique rpcd session, starting rpcd if it is not running.
+        session_response="$(ubus call session create '{}' 2>/dev/null || true)"
+        session="$(jsonfilter -s "$session_response" \
+          -e '@.ubus_rpc_session' 2>/dev/null || true)"
+        if [ -z "$session" ]; then
+          /etc/init.d/rpcd start
+          attempt=0
+          while [ -z "$session" ] && [ "$attempt" -lt 5 ]; do
+            session_response="$(
+              ubus call session create '{}' 2>/dev/null || true
+            )"
+            session="$(jsonfilter -s "$session_response" \
+              -e '@.ubus_rpc_session' 2>/dev/null || true)"
+            [ -n "$session" ] || sleep 1
+            attempt=$((attempt + 1))
+          done
+        fi
+        [ -n "$session" ] || {
+          echo "Unable to create an isolated UCI session" >&2
+          exit 1
+        }
+
+        # A dedicated rpcd UCI session gets its own delta directory, separate
+        # from /tmp/.uci and changes staged by other users or processes.
+        grant_format='{"ubus_rpc_session":"%s","scope":"uci",'
+        grant_format="${grant_format}"'"objects":[["fstab","read"],'
+        grant_format="${grant_format}"'["fstab","write"]]}'
+        grant_payload="$(printf "$grant_format" "$session")"
+        grant_result="$(ubus call session grant "$grant_payload" 2>&1)" || {
+          echo "Unable to grant the isolated UCI session: $grant_result" >&2
+          exit 1
+        }
+
+        get_format='{"config":"fstab","section":"%s",'
+        get_format="${get_format}"'"ubus_rpc_session":"%s"}'
+        get_payload="$(printf "$get_format" "$section" "$session")"
+        current="$(ubus call uci get "$get_payload" 2>/dev/null || true)"
+        actual_type="$(
+          jsonfilter -s "$current" -e '@.values[".type"]' 2>/dev/null || true
+        )"
+        actual_uuid="$(
+          jsonfilter -s "$current" -e '@.values.uuid' 2>/dev/null || true
+        )"
+        actual_target="$(
+          jsonfilter -s "$current" -e '@.values.target' 2>/dev/null || true
+        )"
+        actual_fstype="$(
+          jsonfilter -s "$current" -e '@.values.fstype' 2>/dev/null || true
+        )"
+        actual_options="$(
+          jsonfilter -s "$current" -e '@.values.options' 2>/dev/null || true
+        )"
+        actual_enabled="$(
+          jsonfilter -s "$current" -e '@.values.enabled' 2>/dev/null || true
+        )"
+
+        if [ -n "$actual_type" ] && [ "$actual_type" != mount ]; then
+          echo "fstab section $section exists but is not a mount section" >&2
+          exit 1
+        fi
+
+        changed=0
+        if [ "$actual_type" != mount ] ||
+          [ "$actual_uuid" != '{{ item.uuid }}' ] ||
+          [ "$actual_target" != '{{ item.target | default('/opt') }}' ] ||
+          [ "$actual_fstype" != '{{ item.filesystem | default('ext4') }}' ] ||
+          [ "$actual_options" != '{{ item.options | default('') }}' ] ||
+          [ "$actual_enabled" != 1 ]; then
+          changed=1
+          if [ "$actual_type" = mount ]; then
+            payload="$(cat <<'EOF'
+        {
+          "config": "fstab",
+          "section": "{{ 'router_storage_' ~ item.name }}",
+          "values": {
+            "uuid": {{ item.uuid | to_json }},
+            "target": {{ (item.target | default('/opt')) | to_json }},
+            "fstype": {{ (item.filesystem | default('ext4')) | to_json }},
+            "options": {{ (item.options | default('')) | to_json }},
+            "enabled": "1"
+          }
+        }
+        EOF
+        )"
+            payload="${payload%?}"
+            payload="${payload},\"ubus_rpc_session\":\"$session\"}"
+            uci_result="$(ubus call uci set "$payload" 2>&1)" || {
+              echo "Unable to update the managed fstab section: $uci_result" >&2
+              exit 1
+            }
+          else
+            payload="$(cat <<'EOF'
+        {
+          "config": "fstab",
+          "type": "mount",
+          "name": "{{ 'router_storage_' ~ item.name }}",
+          "values": {
+            "uuid": {{ item.uuid | to_json }},
+            "target": {{ (item.target | default('/opt')) | to_json }},
+            "fstype": {{ (item.filesystem | default('ext4')) | to_json }},
+            "options": {{ (item.options | default('')) | to_json }},
+            "enabled": "1"
+          }
+        }
+        EOF
+        )"
+            payload="${payload%?}"
+            payload="${payload},\"ubus_rpc_session\":\"$session\"}"
+            uci_result="$(ubus call uci add "$payload" 2>&1)" || {
+              echo "Unable to add the managed fstab section: $uci_result" >&2
+              exit 1
+            }
+          fi
+          commit_format='{"config":"fstab",'
+          commit_format="${commit_format}"'"ubus_rpc_session":"%s"}'
+          commit_payload="$(printf "$commit_format" "$session")"
+          commit_result="$(ubus call uci commit "$commit_payload" 2>&1)" || {
+            echo "Unable to commit the managed fstab section:" \
+              "$commit_result" >&2
+            exit 1
+          }
+        fi
+
+        verified="$(ubus call uci get "$get_payload")"
+        actual_type="$(
+          jsonfilter -s "$verified" -e '@.values[".type"]'
+        )"
+        actual_uuid="$(
+          jsonfilter -s "$verified" -e '@.values.uuid'
+        )"
+        actual_target="$(
+          jsonfilter -s "$verified" -e '@.values.target'
+        )"
+        actual_fstype="$(
+          jsonfilter -s "$verified" -e '@.values.fstype'
+        )"
+        actual_options="$(
+          jsonfilter -s "$verified" -e '@.values.options'
+        )"
+        actual_enabled="$(
+          jsonfilter -s "$verified" -e '@.values.enabled'
+        )"
+
+        [ "$actual_type" = mount ] &&
+          [ "$actual_uuid" = '{{ item.uuid }}' ] &&
+          [ "$actual_target" = '{{ item.target | default('/opt') }}' ] &&
+          [ "$actual_fstype" = '{{ item.filesystem | default('ext4') }}' ] &&
+          [ "$actual_options" = '{{ item.options | default('') }}' ] &&
+          [ "$actual_enabled" = 1 ] || {
+          echo "Committed fstab mount section does not match the request" >&2
+          exit 1
+        }
+
+        rm -f "$backup"
+        if [ "$changed" -eq 1 ]; then
+          echo committed=1
+        fi
+      register: router_storage_mount_commit
+      changed_when: "'committed=1' in router_storage_mount_commit.stdout"
+
+  rescue:
+    - name: Preserve fstab and report the recovery backup
+      ansible.builtin.raw: |
+        set -eu
+        backup='{{ router_storage_fstab_backup }}'
+        if [ -f "$backup" ]; then
+          echo "preserved_backup=$backup"
+        else
+          echo "backup_missing=$backup"
+        fi
+        echo "current_fstab_left_in_place=1"
+      register: router_storage_fstab_recovery
+      changed_when: false
+
+    - name: Report external mount persistence failure
+      ansible.builtin.fail:
+        msg: >-
+          Persisting external mount {{ item.name }} failed.
+          No automatic rollback was attempted; the current /etc/config/fstab was
+          left in place. Replacing the whole file could overwrite unrelated
+          changes committed concurrently by another writer.
+          Inspect the managed section and compare it with the retained backup
+          at {{ router_storage_fstab_backup }} before retrying.

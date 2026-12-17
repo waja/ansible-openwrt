@@ -90,6 +90,7 @@ jobs:
                 roles/router_storage/files/*|\
                 roles/router_storage/tasks/*|\
                 roles/router_storage/defaults/*|\
+                roles/router_storage/templates/mounts/*|\
                 roles/router_network/files/iface_names|\
                 roles/router_network/tests/*|\
                 .github/openwrt-versions.json|\
@@ -210,6 +211,18 @@ jobs:
           cp scripts/owrt-extra-runtime.sh "$RUNNER_TEMP/owrt-test/runtime.sh"
           cp scripts/tests/test-owrt-extra-runtime.sh \
             "$RUNNER_TEMP/owrt-test/runtime-tests.sh"
+          cp roles/router_storage/templates/mounts/verify_options.sh.j2 \
+            "$RUNNER_TEMP/owrt-test/mount-options.sh"
+          cp roles/router_storage/templates/mounts/verify_btrfs_default.sh.j2 \
+            "$RUNNER_TEMP/owrt-test/btrfs-default.sh"
+          cp roles/router_storage/templates/mounts/target_overlap.sh.j2 \
+            "$RUNNER_TEMP/owrt-test/target-overlap.sh"
+          cp scripts/tests/test-router-storage-target-overlap.sh \
+            "$RUNNER_TEMP/owrt-test/target-overlap-tests.sh"
+          cp scripts/tests/test-router-storage-btrfs-default.sh \
+            "$RUNNER_TEMP/owrt-test/btrfs-default-tests.sh"
+          cp scripts/tests/test-router-storage-mount-options.sh \
+            "$RUNNER_TEMP/owrt-test/mount-options-tests.sh"
           docker run --rm \
             -v "$RUNNER_TEMP/owrt-test:/opt/owrt-test:ro" \
             --entrypoint busybox \
@@ -516,6 +529,25 @@ jobs:
               busybox ash -n /opt/owrt-test/runtime-tests.sh
               busybox ash /opt/owrt-test/runtime-tests.sh \
                 /opt/owrt-test/runtime.sh
+            '
+
+          docker run --rm \
+            -v "$RUNNER_TEMP/owrt-test:/opt/owrt-test:ro" \
+            --entrypoint busybox \
+            "$OPENWRT_IMAGE" \
+            ash -c '
+              set -eu
+              busybox ash -n /opt/owrt-test/mount-options.sh
+              busybox ash /opt/owrt-test/mount-options-tests.sh \
+                /opt/owrt-test/mount-options.sh
+              busybox ash -n /opt/owrt-test/btrfs-default.sh
+              busybox ash -n /opt/owrt-test/btrfs-default-tests.sh
+              busybox ash /opt/owrt-test/btrfs-default-tests.sh \
+                /opt/owrt-test/btrfs-default.sh
+              busybox ash -n /opt/owrt-test/target-overlap.sh
+              busybox ash -n /opt/owrt-test/target-overlap-tests.sh
+              busybox ash /opt/owrt-test/target-overlap-tests.sh \
+                /opt/owrt-test/target-overlap.sh
             '
 
       - name: Test MAC-based interface naming behavior
