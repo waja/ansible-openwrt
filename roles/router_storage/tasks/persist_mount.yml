@@ -149,7 +149,8 @@
           commit_format="${commit_format}"'"ubus_rpc_session":"%s"}'
           commit_payload="$(printf "$commit_format" "$session")"
           commit_result="$(ubus call uci commit "$commit_payload" 2>&1)" || {
-            echo "Unable to commit the managed fstab section: $commit_result" >&2
+            echo "Unable to commit the managed fstab section:" \
+              "$commit_result" >&2
             exit 1
           }
         fi
