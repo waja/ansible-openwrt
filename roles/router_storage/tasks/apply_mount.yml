@@ -1,5 +1,10 @@
 # roles/router_storage/tasks/apply_mount.yml
 ---
+- name: Reset external mount result for this entry
+  ansible.builtin.set_fact:
+    router_storage_mount_apply:
+      changed: false
+
 - name: Mount and persist external storage safely
   block:
     - name: Render external storage mount script
@@ -13,19 +18,21 @@
         router_storage_mount_probe_output: >-
           {{
             router_storage_mount_probe.results[router_storage_mount_index].stdout
-            | replace('\\r', '')
+            | replace('\r', '')
           }}
 
-    - name: Prepare temporary external storage mount script
-      ansible.builtin.raw: >-
+    - name: Prepare a private temporary directory for the mount script
+      ansible.builtin.raw: |
+        set -eu
         umask 077
-        && : > '/tmp/router-storage-mount-{{ item.name }}.sh'
+        mktemp -d /tmp/router-storage-mount.XXXXXX
+      register: router_storage_mount_tmpdir
       changed_when: false
 
     - name: Transfer external storage mount script in short chunks
       ansible.builtin.raw: >-
         printf '%s' {{ router_storage_mount_script_chunk | quote }}
-        >> '/tmp/router-storage-mount-{{ item.name }}.sh'
+        >> '{{ router_storage_mount_tmpdir.stdout | trim }}/mount.sh'
       changed_when: false
       loop: "{{ router_storage_mount_script | regex_findall('(?s).{1,800}') }}"
       loop_control:
@@ -34,8 +41,7 @@
 
     - name: Mount and verify external storage
       ansible.builtin.raw: |
-        script='/tmp/router-storage-mount-{{ item.name }}.sh'
-        trap 'rm -f "$script"' 0
+        script='{{ router_storage_mount_tmpdir.stdout | trim }}/mount.sh'
         /bin/sh "$script"
       register: router_storage_mount_apply
       changed_when: "'changed=1' in router_storage_mount_apply.stdout"
@@ -87,3 +93,13 @@
           Applying or persisting external mount {{ item.name }} failed.
           A newly created runtime mount may still be active if rollback failed.
           Check the warnings and current mount state before continuing.
+
+  always:
+    - name: Remove the private temporary mount script directory
+      ansible.builtin.raw: |
+        tmpdir='{{ router_storage_mount_tmpdir.stdout | default("") | trim }}'
+        [ -z "$tmpdir" ] || [ ! -d "$tmpdir" ] || rm -rf "$tmpdir"
+      changed_when: false
+      when:
+        - router_storage_mount_tmpdir is defined
+        - router_storage_mount_tmpdir.stdout | default('') | trim | length > 0
