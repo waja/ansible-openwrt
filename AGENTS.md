@@ -138,8 +138,8 @@ or issue rather than relying on an external link alone.
 
 ## Issue and PR workflow
 
-- Pull requests target `development`, not `master`. A dedicated workflow
-  warns on PRs that target `master` and adds the `needs-rebase` label.
+- Pull requests for normal development target `development`. A dedicated
+  workflow warns on PRs that target `master` and adds the `needs-rebase` label.
 - All changes to `development` and `master` must go through pull requests.
   Do not commit or push directly to either branch, including for emergency
   fixes or automated maintenance changes. Pull requests for normal development
@@ -148,10 +148,11 @@ or issue rather than relying on an external link alone.
 - Group related issues under a clearly scoped parent issue when the work
   consists of multiple coordinated implementation steps. Describe each
   child issue's purpose and implementation order when dependencies exist.
-  Keep independent work out of the dependency chain, implement one child
-  issue at a time unless there is a clear technical reason to combine work,
-  and keep GitHub sub-issue relationships or the parent's linked work-item
-  list accurate.
+  Keep independent work out of the dependency chain. Create a separate PR
+  for each child issue and keep each PR focused on its corresponding work
+  item. Combine multiple child issues in one PR only when a clear technical
+  reason makes separate PRs impractical. Keep GitHub sub-issue relationships
+  or the parent's linked work-item list accurate.
 - Create every new pull request targeting `development` as a Draft, even
   when implementation, validation, and self-review are already complete.
   Keep it in Draft through implementation and self-review. Mark it ready
