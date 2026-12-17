@@ -2229,3 +2229,558 @@
 
     - name: Verify declarative inter-zone forwardings
       ansible.builtin.include_tasks: tasks/verify_firewall_forwardings.yml
+    - name: Generate unique firewall snapshot fixture names
+      ansible.builtin.set_fact:
+        router_firewall_snapshot_run_id: >-
+          {{ lookup(
+            'password',
+            '/dev/null',
+            length=8,
+            chars=['ascii_lowercase', 'digits']
+          ) }}
+      changed_when: false
+
+    - name: Set unique firewall snapshot fixture names
+      ansible.builtin.set_fact:
+        router_firewall_snapshot_named_zone: >-
+          nz{{ router_firewall_snapshot_run_id }}
+        router_firewall_snapshot_named_rule: >-
+          nr{{ router_firewall_snapshot_run_id }}
+        router_firewall_snapshot_fallback_zone: >-
+          az{{ router_firewall_snapshot_run_id }}
+        router_firewall_snapshot_fallback_rule: >-
+          ar{{ router_firewall_snapshot_run_id }}
+        router_firewall_snapshot_unknown_zone: >-
+          uz{{ router_firewall_snapshot_run_id }}
+        router_firewall_snapshot_unknown_rule: >-
+          ur{{ router_firewall_snapshot_run_id }}
+      changed_when: false
+
+    - name: Read firewall configuration before creating snapshot fixtures
+      community.openwrt.uci:
+        command: show
+        config: firewall
+      register: router_firewall_snapshot_before
+      changed_when: false
+
+    - name: Check fallback fixture names are unused across all firewall sections
+      community.openwrt.uci:
+        command: find_all
+        config: firewall
+        type: "{{ item.type }}"
+        option: name
+        find: "{{ item.name }}"
+      loop:
+        - type: zone
+          name: "{{ router_firewall_snapshot_fallback_zone }}"
+        - type: rule
+          name: "{{ router_firewall_snapshot_fallback_rule }}"
+      register: router_firewall_snapshot_fallback_preflight
+      changed_when: false
+
+    - name: Verify fallback fixture names are unused
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_firewall_snapshot_fallback_preflight.results[0].result_list
+            | length == 0
+          - >-
+            router_firewall_snapshot_fallback_preflight.results[1].result_list
+            | length == 0
+        fail_msg: >-
+          A firewall section already uses a snapshot fallback fixture name.
+          Refusing to modify existing firewall configuration.
+
+    - name: Ensure snapshot fixture names and unknown IDs are not in use
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_firewall_snapshot_before.result
+            is not search(
+              ("firewall\\." ~ router_firewall_snapshot_named_zone ~ "=")
+            )
+          - >-
+            router_firewall_snapshot_before.result
+            is not search(
+              ("firewall\\." ~ router_firewall_snapshot_named_rule ~ "=")
+            )
+          - >-
+            router_firewall_snapshot_before.result
+            is not search(
+              ("firewall\\." ~ router_firewall_snapshot_fallback_zone ~ "=")
+            )
+          - >-
+            router_firewall_snapshot_before.result
+            is not search(
+              ("firewall\\." ~ router_firewall_snapshot_fallback_rule ~ "=")
+            )
+          - >-
+            router_firewall_snapshot_before.result
+            is not search(
+              (
+                "firewall\\.@zone\\[[0-9]+\\]\\.name='"
+                ~ router_firewall_snapshot_fallback_zone
+                ~ "'"
+              )
+            )
+          - >-
+            router_firewall_snapshot_before.result
+            is not search(
+              "firewall\\.@rule\\[[0-9]+\\]"
+              ~ "\\.name='"
+              ~ router_firewall_snapshot_fallback_rule
+              ~ "'"
+            )
+          - >-
+            router_firewall_snapshot_before.result
+            is not search(
+              ("firewall\\." ~ router_firewall_snapshot_unknown_zone ~ "=")
+            )
+          - >-
+            router_firewall_snapshot_before.result
+            is not search(
+              ("firewall\\." ~ router_firewall_snapshot_unknown_rule ~ "=")
+            )
+          - >-
+            router_firewall_snapshot_before.result
+            is not search(
+              (
+                "firewall\\.@zone\\[[0-9]+\\]\\.name='"
+                ~ router_firewall_snapshot_unknown_zone
+                ~ "'"
+              )
+            )
+          - >-
+            router_firewall_snapshot_before.result
+            is not search(
+              "firewall\\.@rule\\[[0-9]+\\]"
+              ~ "\\.name='"
+              ~ router_firewall_snapshot_unknown_rule
+              ~ "'"
+            )
+        fail_msg: >-
+          A firewall snapshot test fixture or unknown ID already exists.
+          Refusing to overwrite or remove existing firewall configuration.
+
+    - name: Verify firewall snapshot section resolution
+      block:
+
+        - name: Create named firewall sections for snapshot coverage
+          community.openwrt.uci:
+            autocommit: true
+            operations:
+              - command: set
+                key: firewall.{{ router_firewall_snapshot_named_zone }}
+                value: zone
+              - command: set
+                key: firewall.{{ router_firewall_snapshot_named_rule }}
+                value: rule
+
+        - name: Create anonymous firewall fallback fixtures
+          community.openwrt.uci:
+            autocommit: true
+            operations:
+              - command: section
+                config: firewall
+                type: zone
+                value:
+                  name: "{{ router_firewall_snapshot_fallback_zone }}"
+                  network: lan
+              - command: section
+                config: firewall
+                type: rule
+                value:
+                  name: "{{ router_firewall_snapshot_fallback_rule }}"
+                  src: guest_test
+                  target: ACCEPT
+          register: router_firewall_snapshot_fallback_fixtures
+
+        - name: Store generated anonymous firewall section IDs
+          ansible.builtin.set_fact:
+            router_firewall_snapshot_fallback_zone_id: >-
+              {{
+                router_firewall_snapshot_fallback_fixtures.operations[0].result
+              }}
+            router_firewall_snapshot_fallback_rule_id: >-
+              {{
+                router_firewall_snapshot_fallback_fixtures.operations[1].result
+              }}
+          changed_when: false
+
+        - name: Read firewall output with anonymous snapshot fixtures
+          community.openwrt.uci:
+            command: show
+            config: firewall
+          register: router_firewall_snapshot_with_fixtures
+          changed_when: false
+
+        - name: Store positional references for anonymous snapshot fixtures
+          ansible.builtin.set_fact:
+            router_firewall_snapshot_fallback_zone_ref: >-
+              {{
+                router_firewall_snapshot_with_fixtures.result
+                | regex_findall(
+                    "firewall[.]@zone\[[0-9]+\][.]name='"
+                    ~ router_firewall_snapshot_fallback_zone ~ "'"
+                  )
+                | first
+                | default('')
+                | regex_replace("[.]name=.*$", '')
+              }}
+            router_firewall_snapshot_fallback_rule_ref: >-
+              {{
+                router_firewall_snapshot_with_fixtures.result
+                | regex_findall(
+                    "firewall[.]@rule\[[0-9]+\][.]name='"
+                    ~ router_firewall_snapshot_fallback_rule ~ "'"
+                  )
+                | first
+                | default('')
+                | regex_replace("[.]name=.*$", '')
+              }}
+          changed_when: false
+
+        - name: Verify positional references for anonymous snapshot fixtures
+          ansible.builtin.assert:
+            fail_msg: >-
+              Could not derive anonymous firewall references.
+              Matching UCI entries:
+              {{
+                router_firewall_snapshot_with_fixtures.result
+                | regex_findall(
+                    "firewall[.]@zone\[[0-9]+\][.]name='"
+                    ~ router_firewall_snapshot_fallback_zone ~ "'"
+                  )
+                | to_nice_json
+              }}
+              {{
+                router_firewall_snapshot_with_fixtures.result
+                | regex_findall(
+                    "firewall[.]@rule\[[0-9]+\][.]name='"
+                    ~ router_firewall_snapshot_fallback_rule ~ "'"
+                  )
+                | to_nice_json
+              }}
+            that:
+              - router_firewall_snapshot_fallback_zone_ref | length > 0
+              - router_firewall_snapshot_fallback_rule_ref | length > 0
+
+        - name: Find generated firewall fallback fixture IDs
+          community.openwrt.uci:
+            command: find_all
+            config: firewall
+            type: "{{ item.type }}"
+            option: name
+            find: "{{ item.name }}"
+          loop:
+            - type: zone
+              name: "{{ router_firewall_snapshot_fallback_zone }}"
+            - type: rule
+              name: "{{ router_firewall_snapshot_fallback_rule }}"
+          register: router_firewall_snapshot_fallback_matches
+          changed_when: false
+
+        - name: Verify generated firewall fallback fixtures are unique
+          ansible.builtin.assert:
+            that:
+              - >-
+                router_firewall_snapshot_fallback_matches.results[0].result_list
+                | length == 1
+              - >-
+                router_firewall_snapshot_fallback_matches.results[1].result_list
+                | length == 1
+
+        - name: Verify generated firewall section IDs were discovered
+          ansible.builtin.assert:
+            that:
+              - >-
+                router_firewall_snapshot_fallback_zone_id
+                is match('^cfg[0-9a-f]+$')
+              - >-
+                router_firewall_snapshot_fallback_rule_id
+                is match('^cfg[0-9a-f]+$')
+
+        - name: Resolve named, generated, and unknown firewall section IDs
+          ansible.builtin.include_role:
+            name: router_firewall
+          vars:
+            router_firewall_apply_runtime_changes: false
+            router_firewall_zones: >-
+              {{
+                {
+                  router_firewall_snapshot_named_zone: {'state': 'absent'},
+                  router_firewall_snapshot_fallback_zone_id: {
+                    'name': router_firewall_snapshot_fallback_zone,
+                    'state': 'absent'
+                  },
+                  router_firewall_snapshot_unknown_zone: {'state': 'absent'}
+                }
+              }}
+            router_firewall_rules: >-
+              {{
+                {
+                  router_firewall_snapshot_named_rule: {'state': 'absent'},
+                  router_firewall_snapshot_fallback_rule_id: {
+                    'state': 'absent'
+                  },
+                  router_firewall_snapshot_unknown_rule: {'state': 'absent'}
+                }
+              }}
+
+        - name: Verify snapshot, fallback, and unknown section types
+          ansible.builtin.assert:
+            that:
+              - >-
+                (
+                  router_firewall_named_zones.results
+                  | selectattr(
+                      'item.key',
+                      'equalto',
+                      router_firewall_snapshot_named_zone
+                    )
+                  | map(attribute='result')
+                  | first
+                ) == 'zone'
+              - >-
+                (
+                  router_firewall_named_zones.results
+                  | selectattr(
+                      'item.key',
+                      'equalto',
+                      router_firewall_snapshot_fallback_zone_id
+                    )
+                  | map(attribute='result')
+                  | first
+                ) == 'zone'
+              - >-
+                (
+                  router_firewall_named_zones.results
+                  | selectattr(
+                      'item.key',
+                      'equalto',
+                      router_firewall_snapshot_unknown_zone
+                    )
+                  | map(attribute='result')
+                  | first
+                ) == ''
+              - >-
+                (
+                  router_firewall_named_rules.results
+                  | selectattr(
+                      'item.key',
+                      'equalto',
+                      router_firewall_snapshot_named_rule
+                    )
+                  | map(attribute='result')
+                  | first
+                ) == 'rule'
+              - >-
+                (
+                  router_firewall_named_rules.results
+                  | selectattr(
+                      'item.key',
+                      'equalto',
+                      router_firewall_snapshot_fallback_rule_id
+                    )
+                  | map(attribute='result')
+                  | first
+                ) == 'rule'
+              - >-
+                (
+                  router_firewall_named_rules.results
+                  | selectattr(
+                      'item.key',
+                      'equalto',
+                      router_firewall_snapshot_unknown_rule
+                    )
+                  | map(attribute='result')
+                  | first
+                ) == ''
+              - >-
+                (
+                  router_firewall_generated_zone_lookups.results
+                  | map(attribute='item.key')
+                  | list
+                ) == [router_firewall_snapshot_fallback_zone_id]
+              - >-
+                (
+                  router_firewall_generated_rule_lookups.results
+                  | map(attribute='item.key')
+                  | list
+                ) == [router_firewall_snapshot_fallback_rule_id]
+            fail_msg: Unexpected firewall section type resolution result.
+
+        - name: Read firewall configuration after applying test changes
+          community.openwrt.uci:
+            command: show
+            config: firewall
+          register: router_firewall_snapshot_after
+          changed_when: false
+
+        - name: Read persisted firewall configuration after test changes
+          community.openwrt.slurp:
+            src: /etc/config/firewall
+          register: router_firewall_snapshot_persisted
+
+        - name: Read pending firewall UCI changes
+          community.openwrt.uci:
+            command: changes
+            config: firewall
+          register: router_firewall_snapshot_pending_changes
+          changed_when: false
+
+        - name: Verify snapshot fixtures were removed and committed
+          ansible.builtin.assert:
+            that:
+              - >-
+                (router_firewall_snapshot_after.result
+                | regex_findall(
+                    '^firewall\\.@zone\\[' ~ '[0-9]+\\]=',
+                    multiline=true
+                  )
+                | length)
+                == (router_firewall_snapshot_before.result
+                | regex_findall(
+                    '^firewall\\.@zone\\[' ~ '[0-9]+\\]=',
+                    multiline=true
+                  )
+                | length)
+              - >-
+                (router_firewall_snapshot_after.result
+                | regex_findall(
+                    '^firewall\\.@rule\\[' ~ '[0-9]+\\]=',
+                    multiline=true
+                  )
+                | length)
+                == (router_firewall_snapshot_before.result
+                | regex_findall(
+                    '^firewall\\.@rule\\[' ~ '[0-9]+\\]=',
+                    multiline=true
+                  )
+                | length)
+              - >-
+                router_firewall_snapshot_after.result
+                is not search(
+                  ("firewall\\." ~ router_firewall_snapshot_named_zone ~ "=")
+                )
+              - >-
+                router_firewall_snapshot_after.result
+                is not search(
+                  ("firewall\\." ~ router_firewall_snapshot_named_rule ~ "=")
+                )
+              - >-
+                router_firewall_snapshot_after.result
+                is not search(
+                  ("firewall\\." ~ router_firewall_snapshot_fallback_zone ~ "=")
+                )
+              - >-
+                router_firewall_snapshot_after.result
+                is not search(
+                  ("firewall\\." ~ router_firewall_snapshot_fallback_rule ~ "=")
+                )
+              - >-
+                router_firewall_snapshot_after.result
+                is not search(
+                  ("firewall\\." ~ router_firewall_snapshot_unknown_zone ~ "=")
+                )
+              - >-
+                router_firewall_snapshot_after.result
+                is not search(
+                  ("firewall\\." ~ router_firewall_snapshot_unknown_rule ~ "=")
+                )
+              - >-
+                router_firewall_snapshot_after.result
+                is not search(
+                  (
+                    "firewall\\.@zone\\[[0-9]+\\]\\.name='"
+                    ~ router_firewall_snapshot_fallback_zone
+                    ~ "'"
+                  )
+                )
+              - >-
+                router_firewall_snapshot_after.result
+                is not search(
+                  "firewall\\.@rule\\[[0-9]+\\]"
+                  ~ "\\.name='"
+                  ~ router_firewall_snapshot_fallback_rule
+                  ~ "'"
+                )
+              - >-
+                router_firewall_snapshot_fallback_zone_ref
+                not in router_firewall_snapshot_after.result
+              - >-
+                router_firewall_snapshot_fallback_rule_ref
+                not in router_firewall_snapshot_after.result
+              - >-
+                ("config zone '" ~ router_firewall_snapshot_named_zone ~ "'")
+                not in (router_firewall_snapshot_persisted.content | b64decode)
+              - >-
+                (router_firewall_snapshot_persisted.content | b64decode)
+                is not search(
+                  "(?ms)^config zone\\n(?:(?!^config ).)*?^[ \\t]*option name '"
+                  ~ router_firewall_snapshot_fallback_zone ~ "'\\s*$"
+                )
+              - >-
+                ("config rule '" ~ router_firewall_snapshot_named_rule ~ "'")
+                not in (router_firewall_snapshot_persisted.content | b64decode)
+              - >-
+                ("config zone '" ~ router_firewall_snapshot_fallback_zone ~ "'")
+                not in (router_firewall_snapshot_persisted.content | b64decode)
+              - >-
+                ("config rule '" ~ router_firewall_snapshot_fallback_rule ~ "'")
+                not in (router_firewall_snapshot_persisted.content | b64decode)
+              - >-
+                ("config zone '" ~ router_firewall_snapshot_unknown_zone ~ "'")
+                not in (router_firewall_snapshot_persisted.content | b64decode)
+              - >-
+                ("config rule '" ~ router_firewall_snapshot_unknown_rule ~ "'")
+                not in (router_firewall_snapshot_persisted.content | b64decode)
+              - >-
+                (router_firewall_snapshot_persisted.content | b64decode)
+                is not search(
+                  "(?ms)^config rule\\n(?:(?!^config ).)*?^[ \\t]*option name '"
+                  ~ router_firewall_snapshot_fallback_rule ~ "'\\s*$"
+                )
+              - >-
+                router_firewall_snapshot_pending_changes.changes
+                | default({}) == {}
+            fail_msg: >-
+              Firewall test fixtures remain in the effective or persisted
+              configuration, or pending UCI changes were left behind.
+
+      always:
+        - name: Remove anonymous firewall snapshot test fixtures
+          community.openwrt.uci:
+            autocommit: true
+            operations:
+              - command: absent
+                key: firewall.{{ router_firewall_snapshot_fallback_zone_id }}
+              - command: absent
+                key: firewall.{{ router_firewall_snapshot_fallback_rule_id }}
+          when:
+            - router_firewall_snapshot_fallback_zone_id is defined
+            - router_firewall_snapshot_fallback_rule_id is defined
+
+        - name: Remove anonymous firewall snapshot fixtures by name
+          community.openwrt.uci:
+            autocommit: true
+            operations:
+              - command: absent
+                config: firewall
+                type: zone
+                find:
+                  name: "{{ router_firewall_snapshot_fallback_zone }}"
+              - command: absent
+                config: firewall
+                type: rule
+                find:
+                  name: "{{ router_firewall_snapshot_fallback_rule }}"
+
+        - name: Remove named firewall snapshot test fixtures
+          community.openwrt.uci:
+            autocommit: true
+            operations:
+              - command: absent
+                key: firewall.{{ router_firewall_snapshot_named_zone }}
+              - command: absent
+                key: firewall.{{ router_firewall_snapshot_named_rule }}
