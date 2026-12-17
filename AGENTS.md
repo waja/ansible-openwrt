@@ -147,11 +147,11 @@ or issue rather than relying on an external link alone.
 - Group related issues under a clearly scoped parent issue when the work
   consists of multiple coordinated implementation steps. Describe each
   child issue's purpose and implementation order when dependencies exist.
-  Keep independent work out of the dependency chain. Create a separate PR
-  for each child issue and keep each PR focused on its corresponding work
-  item. Combine multiple child issues in one PR only when a clear technical
-  reason makes separate PRs impractical. Keep GitHub sub-issue relationships
-  or the parent's linked work-item list accurate.
+  Keep independent work out of the dependency chain. Implement one child
+  issue at a time unless there is a clear technical reason to combine changes.
+  Create a separate PR for each child issue and keep each PR focused on its
+  corresponding work item. Use GitHub's native sub-issue relationships when
+  available; otherwise keep the parent's linked work-item list accurate.
 - Create every new pull request targeting `development` as a Draft, even
   when implementation, validation, and self-review are already complete.
   Keep it in Draft through implementation and self-review. Mark it ready
@@ -160,6 +160,9 @@ or issue rather than relying on an external link alone.
   and the user has explicitly approved the transition. Passing CI and a
   complete self-review do not by themselves authorize marking it ready.
   If further implementation changes are needed, return it to Draft.
+- Before pushing, inspect the final diff and commit list against the PR base.
+  Do not push known-broken or exploratory intermediate states just to save
+  progress.
 - Before rebasing a PR branch, inspect GitHub's current mergeability state.
   Do not rebase solely to eliminate a non-zero behind count when GitHub can
   merge the PR safely without rewriting branch history. Rebase only when
