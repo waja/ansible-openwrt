@@ -60,7 +60,10 @@
         grant_format="${grant_format}"'"objects":[["fstab","read"],'
         grant_format="${grant_format}"'["fstab","write"]]}'
         grant_payload="$(printf "$grant_format" "$session")"
-        ubus call session grant "$grant_payload" >/dev/null
+        grant_result="$(ubus call session grant "$grant_payload" 2>&1)" || {
+          echo "Unable to grant the isolated UCI session: $grant_result" >&2
+          exit 1
+        }
 
         get_format='{"config":"fstab","section":"%s",'
         get_format="${get_format}"'"ubus_rpc_session":"%s"}'
@@ -115,7 +118,10 @@
         )"
             payload="${payload%?}"
             payload="${payload},\"ubus_rpc_session\":\"$session\"}"
-            ubus call uci set "$payload" >/dev/null
+            uci_result="$(ubus call uci set "$payload" 2>&1)" || {
+              echo "Unable to update the managed fstab section: $uci_result" >&2
+              exit 1
+            }
           else
             payload="$(cat <<'EOF'
         {
@@ -134,12 +140,18 @@
         )"
             payload="${payload%?}"
             payload="${payload},\"ubus_rpc_session\":\"$session\"}"
-            ubus call uci add "$payload" >/dev/null
+            uci_result="$(ubus call uci add "$payload" 2>&1)" || {
+              echo "Unable to add the managed fstab section: $uci_result" >&2
+              exit 1
+            }
           fi
           commit_format='{"config":"fstab",'
           commit_format="${commit_format}"'"ubus_rpc_session":"%s"}'
           commit_payload="$(printf "$commit_format" "$session")"
-          ubus call uci commit "$commit_payload" >/dev/null
+          commit_result="$(ubus call uci commit "$commit_payload" 2>&1)" || {
+            echo "Unable to commit the managed fstab section: $commit_result" >&2
+            exit 1
+          }
         fi
 
         verified="$(ubus call uci get "$get_payload")"
