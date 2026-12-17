@@ -142,9 +142,8 @@ or issue rather than relying on an external link alone.
   workflow warns on PRs that target `master` and adds the `needs-rebase` label.
 - All changes to `development` and `master` must go through pull requests.
   Do not commit or push directly to either branch, including for emergency
-  fixes or automated maintenance changes. Pull requests for normal development
-  target `development`; `master` is reserved for the repository's release
-  workflow.
+  fixes or automated maintenance changes. The `master` branch is reserved
+  for the repository's release workflow.
 - Group related issues under a clearly scoped parent issue when the work
   consists of multiple coordinated implementation steps. Describe each
   child issue's purpose and implementation order when dependencies exist.
