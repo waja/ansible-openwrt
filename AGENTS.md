@@ -150,8 +150,10 @@ or issue rather than relying on an external link alone.
   Keep independent work out of the dependency chain. Implement one child
   issue at a time unless there is a clear technical reason to combine changes.
   Create a separate PR for each child issue and keep each PR focused on its
-  corresponding work item. Use GitHub's native sub-issue relationships when
-  available; otherwise keep the parent's linked work-item list accurate.
+  corresponding work item, unless a clear technical reason makes separate PRs
+  impractical. In that case, combine only the changes that must be atomic. Use
+  GitHub's native sub-issue relationships when available; otherwise keep the
+  parent's linked work-item list accurate.
 - Create every new pull request targeting `development` as a Draft, even
   when implementation, validation, and self-review are already complete.
   Keep it in Draft through implementation and self-review. Mark it ready
