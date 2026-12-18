@@ -1,0 +1,133 @@
+---
+- name: Re-read firewall configuration before applying changes
+  community.openwrt.uci:
+    command: show
+    config: firewall
+  register: router_firewall_uci_revalidation
+  changed_when: false
+
+- name: Revalidate named firewall zone section types
+  ansible.builtin.assert:
+    that:
+      - >-
+        (
+          'firewall.' ~ item.item.key ~ '=' ~ item.result
+          in router_firewall_uci_revalidation.result
+        ) if item.result != '' else
+        (
+          'firewall.' ~ item.item.key ~ '='
+          not in router_firewall_uci_revalidation.result
+        )
+    fail_msg: >-
+      Firewall zone section '{{ item.item.key }}' changed while the role was
+      running. Refusing to apply stale operations; retry the role.
+  loop: >-
+    {{
+      router_firewall_named_zones.results
+      | rejectattr('item.key', 'match', '^cfg[0-9a-f]+$')
+      | list
+    }}
+  loop_control:
+    label: "{{ item.item.key }}"
+
+- name: Revalidate generated firewall zone section types
+  community.openwrt.uci:
+    command: get
+    key: "firewall.{{ item.item.key }}"
+  loop: >-
+    {{
+      router_firewall_named_zones.results
+      | selectattr('item.key', 'match', '^cfg[0-9a-f]+$')
+      | list
+    }}
+  loop_control:
+    label: "{{ item.item.key }}"
+  register: router_firewall_generated_zone_revalidation
+  changed_when: false
+  failed_when: false
+
+- name: Assert generated firewall zone section types are unchanged
+  ansible.builtin.assert:
+    that:
+      - >-
+        item.result == (
+          router_firewall_generated_zone_revalidation.results
+          | selectattr('item.item.key', 'equalto', item.item.key)
+          | map(attribute='result')
+          | first
+          | default('')
+        )
+    fail_msg: >-
+      Generated firewall zone section '{{ item.item.key }}' changed while the
+      role was running. Refusing to apply stale operations; retry the role.
+  loop: >-
+    {{
+      router_firewall_named_zones.results
+      | selectattr('item.key', 'match', '^cfg[0-9a-f]+$')
+      | list
+    }}
+  loop_control:
+    label: "{{ item.item.key }}"
+
+- name: Revalidate named firewall rule section types
+  ansible.builtin.assert:
+    that:
+      - >-
+        (
+          'firewall.' ~ item.item.key ~ '=' ~ item.result
+          in router_firewall_uci_revalidation.result
+        ) if item.result != '' else
+        (
+          'firewall.' ~ item.item.key ~ '='
+          not in router_firewall_uci_revalidation.result
+        )
+    fail_msg: >-
+      Firewall rule section '{{ item.item.key }}' changed while the role was
+      running. Refusing to apply stale operations; retry the role.
+  loop: >-
+    {{
+      router_firewall_named_rules.results
+      | rejectattr('item.key', 'match', '^cfg[0-9a-f]+$')
+      | list
+    }}
+  loop_control:
+    label: "{{ item.item.key }}"
+
+- name: Revalidate generated firewall rule section types
+  community.openwrt.uci:
+    command: get
+    key: "firewall.{{ item.item.key }}"
+  loop: >-
+    {{
+      router_firewall_named_rules.results
+      | selectattr('item.key', 'match', '^cfg[0-9a-f]+$')
+      | list
+    }}
+  loop_control:
+    label: "{{ item.item.key }}"
+  register: router_firewall_generated_rule_revalidation
+  changed_when: false
+  failed_when: false
+
+- name: Assert generated firewall rule section types are unchanged
+  ansible.builtin.assert:
+    that:
+      - >-
+        item.result == (
+          router_firewall_generated_rule_revalidation.results
+          | selectattr('item.item.key', 'equalto', item.item.key)
+          | map(attribute='result')
+          | first
+          | default('')
+        )
+    fail_msg: >-
+      Generated firewall rule section '{{ item.item.key }}' changed while the
+      role was running. Refusing to apply stale operations; retry the role.
+  loop: >-
+    {{
+      router_firewall_named_rules.results
+      | selectattr('item.key', 'match', '^cfg[0-9a-f]+$')
+      | list
+    }}
+  loop_control:
+    label: "{{ item.item.key }}"
