@@ -2671,13 +2671,15 @@
               - >-
                 router_firewall_snapshot_after.result
                 is not search(
-                  "(?ms)^firewall\\.[^.]+=zone\\n(?:(?!^firewall\\.).)*?^firewall\\.[^.]+\\.name='"
+                  "(?ms)^firewall\\.[^.]+=zone\\n"
+                  ~ "(?:(?!^firewall\\.).)*?^firewall\\.[^.]+\\.name='"
                   ~ router_firewall_snapshot_fallback_zone ~ "'$"
                 )
               - >-
                 router_firewall_snapshot_after.result
                 is not search(
-                  "(?ms)^firewall\\.[^.]+=rule\\n(?:(?!^firewall\\.).)*?^firewall\\.[^.]+\\.name='"
+                  "(?ms)^firewall\\.[^.]+=rule\\n"
+                  ~ "(?:(?!^firewall\\.).)*?^firewall\\.[^.]+\\.name='"
                   ~ router_firewall_snapshot_fallback_rule ~ "'$"
                 )
               - >-
