@@ -78,3 +78,24 @@ are documented at
   may need a different wait strategy.
 - Full expansion has been validated on a disposable OpenWrt 25.12.5
   x86/64 VM clone. The original Proxmox template was not modified.
+
+## Full upstream expansion script
+
+The complete OpenWrt Wiki `expand-root.sh` script is vendored at
+[`roles/router_storage/files/expand-root.sh`](../../roles/router_storage/files/expand-root.sh).
+It is kept as a standalone reference and is **not currently installed or
+executed by the `router_storage` role**. The role's existing, narrowly
+supported resize path remains unchanged.
+
+The vendored script retains the upstream functionality, including the
+partition-resize stage, MBR disk-ID preservation and fallback handling,
+ext4 and f2fs overlay growth, native ext4 root-filesystem handling,
+sysupgrade persistence, and the optional interactive `--update` mode.
+The `--update` mode still downloads the current Wiki code block manually;
+normal use of the repository snapshot does not require that download.
+
+Source: [OpenWrt Wiki – Expanding root partition and filesystem](https://openwrt.org/docs/guide-user/advanced/expand_root), code block 3.
+The OpenWrt Wiki states that, except where otherwise noted, its content is
+licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+This file is a verbatim vendored snapshot; changes made downstream should be
+identified as modifications to the upstream version.
