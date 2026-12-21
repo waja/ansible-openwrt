@@ -16,11 +16,6 @@
   ],
   "packageRules": [
     {
-      "description": "Use lockfile updates for compiled requirements",
-      "matchManagers": ["pip-compile"],
-      "rangeStrategy": "update-lockfile"
-    },
-    {
       "description": "Enable indirect pip-compile dependency updates",
       "matchManagers": ["pip-compile"],
       "matchDepTypes": ["indirect"],

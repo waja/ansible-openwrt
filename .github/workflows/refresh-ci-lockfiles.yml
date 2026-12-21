@@ -53,9 +53,9 @@ jobs:
           commit-message: "ci: refresh Python dependency locks"
           title: "ci: refresh Python dependency locks"
           body: |
-            Refresh the generated, hash-locked CI dependency files using
-            the pinned pip-tools version.
+            Periodically regenerate all CI dependency lockfiles using
+            the repository-pinned pip-tools version.
 
-            This updates transitive dependencies that are not proposed
-            individually by Renovate. The regular lockfile validation
-            workflow checks the generated files.
+            This complements Renovate by keeping the generated lockfiles
+            reproducible with the pinned generator. The regular lockfile
+            validation workflow checks the generated files.
