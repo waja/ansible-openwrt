@@ -2702,7 +2702,8 @@
               - >-
                 (router_firewall_snapshot_persisted.content | b64decode)
                 is not search(
-                  "(?ms)^config zone '[^']+'\\n(?:(?!^config ).)*?^[ \\t]*option name '"
+                  "(?ms)^config zone(?: '[^']+')?\\n"
+                  ~ "(?:(?!^config ).)*?^[ \\t]*option name '"
                   ~ router_firewall_snapshot_fallback_zone ~ "'\\s*$"
                 )
               - >-
@@ -2723,7 +2724,8 @@
               - >-
                 (router_firewall_snapshot_persisted.content | b64decode)
                 is not search(
-                  "(?ms)^config rule '[^']+'\\n(?:(?!^config ).)*?^[ \\t]*option name '"
+                  "(?ms)^config rule(?: '[^']+')?\\n"
+                  ~ "(?:(?!^config ).)*?^[ \\t]*option name '"
                   ~ router_firewall_snapshot_fallback_rule ~ "'\\s*$"
                 )
               - >-
