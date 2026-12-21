@@ -2671,12 +2671,14 @@
               - >-
                 router_firewall_snapshot_after.result
                 is not search(
-                  ("firewall\\." ~ router_firewall_snapshot_fallback_zone ~ "=")
+                  "(?ms)^firewall\\.[^.]+=zone\\n(?:(?!^firewall\\.).)*?^firewall\\.[^.]+\\.name='"
+                  ~ router_firewall_snapshot_fallback_zone ~ "'$"
                 )
               - >-
                 router_firewall_snapshot_after.result
                 is not search(
-                  ("firewall\\." ~ router_firewall_snapshot_fallback_rule ~ "=")
+                  "(?ms)^firewall\\.[^.]+=rule\\n(?:(?!^firewall\\.).)*?^firewall\\.[^.]+\\.name='"
+                  ~ router_firewall_snapshot_fallback_rule ~ "'$"
                 )
               - >-
                 router_firewall_snapshot_after.result
@@ -2717,7 +2719,7 @@
               - >-
                 (router_firewall_snapshot_persisted.content | b64decode)
                 is not search(
-                  "(?ms)^config zone\\n(?:(?!^config ).)*?^[ \\t]*option name '"
+                  "(?ms)^config zone '[^\']+'\\n(?:(?!^config ).)*?^[ \\t]*option name '
                   ~ router_firewall_snapshot_fallback_zone ~ "'\\s*$"
                 )
               - >-
@@ -2738,7 +2740,7 @@
               - >-
                 (router_firewall_snapshot_persisted.content | b64decode)
                 is not search(
-                  "(?ms)^config rule\\n(?:(?!^config ).)*?^[ \\t]*option name '"
+                  "(?ms)^config rule '[^\']+'\\n(?:(?!^config ).)*?^[ \\t]*option name '
                   ~ router_firewall_snapshot_fallback_rule ~ "'\\s*$"
                 )
               - >-
