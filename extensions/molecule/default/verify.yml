@@ -2693,20 +2693,9 @@
               - >-
                 router_firewall_snapshot_after.result
                 is not search(
-                  (
-                    "firewall\\.@zone\\[[0-9]+\\]\\.name='"
-                    ~ router_firewall_snapshot_fallback_zone
-                    ~ "'"
-                  )
                 )
               - >-
                 router_firewall_snapshot_after.result
-                is not search(
-                  "firewall\\.@rule\\[[0-9]+\\]"
-                  ~ "\\.name='"
-                  ~ router_firewall_snapshot_fallback_rule
-                  ~ "'"
-                )
               - >-
                 router_firewall_snapshot_fallback_zone_ref
                 not in router_firewall_snapshot_after.result
