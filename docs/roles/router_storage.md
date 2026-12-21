@@ -79,7 +79,6 @@ are documented at
 - Full expansion has been validated on a disposable OpenWrt 25.12.5
   x86/64 VM clone. The original Proxmox template was not modified.
 
-
 ## Full upstream expansion script
 
 The complete OpenWrt Wiki `expand-root.sh` script is vendored at
