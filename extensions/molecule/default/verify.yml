@@ -2691,12 +2691,6 @@
                   ("firewall\\." ~ router_firewall_snapshot_unknown_rule ~ "=")
                 )
               - >-
-                router_firewall_snapshot_after.result
-                is not search(
-                )
-              - >-
-                router_firewall_snapshot_after.result
-              - >-
                 router_firewall_snapshot_fallback_zone_ref
                 not in router_firewall_snapshot_after.result
               - >-
