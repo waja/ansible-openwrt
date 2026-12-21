@@ -16,17 +16,6 @@
   ],
   "packageRules": [
     {
-      "description": "Use lockfile updates for compiled requirements",
-      "matchManagers": ["pip-compile"],
-      "rangeStrategy": "update-lockfile"
-    },
-    {
-      "description": "Enable indirect pip-compile dependency updates",
-      "matchManagers": ["pip-compile"],
-      "matchDepTypes": ["indirect"],
-      "enabled": true
-    },
-    {
       "matchDatasources": [
         "docker"
       ],
@@ -73,11 +62,10 @@
       "versioningTemplate": "pep440"
     }
   ],
+  // CI lockfiles are refreshed by refresh-ci-lockfiles.yml, which runs
+  // the repository's pinned generator and normalizes its interpreter-specific header.
   "pip-compile": {
-    "enabled": true,
-    "managerFilePatterns": [
-      "/^requirements\\/ci\\/[^/]+\\.txt$/"
-    ]
+    "enabled": false
   },
   "pip_requirements": {
     "enabled": false
