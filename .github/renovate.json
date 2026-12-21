@@ -16,6 +16,12 @@
   ],
   "packageRules": [
     {
+      "description": "Allow Renovate to update transitive dependencies in compiled CI requirements",
+      "matchManagers": ["pip-compile"],
+      "matchDepTypes": ["indirect"],
+      "enabled": true
+    },
+    {
       "matchDatasources": [
         "docker"
       ],
@@ -65,7 +71,10 @@
   // CI lockfiles are refreshed by refresh-ci-lockfiles.yml, which runs
   // the repository's pinned generator and normalizes its interpreter-specific header.
   "pip-compile": {
-    "enabled": false
+    "enabled": true,
+    "managerFilePatterns": [
+      "/^requirements\\/ci\\/[^/]+\\.txt$/"
+    ]
   },
   "pip_requirements": {
     "enabled": false
