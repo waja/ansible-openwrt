@@ -17,12 +17,6 @@ main() {
   fi
   readonly shared_requirements="requirements/ci/ansible-core.in"
 
-  # Normalize existing locks first so Renovate-generated Python-version headers
-  # do not cause false-positive lockfile validation failures.
-  for group in lint ansible-test molecule; do
-    normalize_lockfile_header "requirements/ci/${group}.txt"
-  done
-
   if ! pip-compile --version | grep -Fq "version ${pip_tools_version}"; then
     echo "pip-tools ${pip_tools_version} is required." >&2
     exit 1
