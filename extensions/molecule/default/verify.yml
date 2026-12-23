@@ -2297,9 +2297,75 @@
                 ansible_failed_task.name
                 == 'Check external storage before changing fstab'
 
-    - name: Disable the other fstab entry
-      ansible.builtin.raw: uci set fstab.unrelated.enabled=0; uci commit fstab
+    - name: Give the other fstab entry the same UUID in upper case
+      ansible.builtin.raw: |
+        set -eu
+        uci set fstab.unrelated.uuid=AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE
+        uci set fstab.unrelated.target=/mnt/other
+        uci commit fstab
       changed_when: true
+
+    - name: Attempt to reuse the UUID of another fstab entry
+      block:
+        - name: Mount an already configured UUID
+          ansible.builtin.include_role:
+            name: router_storage
+          vars:
+            router_storage_mounts: "{{ router_storage_test_mounts }}"
+        - name: Fail because the duplicate UUID was accepted
+          ansible.builtin.fail:
+            msg: accepted
+      rescue:
+        - name: Verify the duplicate UUID was rejected
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name
+                == 'Check external storage before changing fstab'
+              - >-
+                'already uses this UUID or target'
+                in ansible_failed_result.results[0].stdout
+
+    - name: Disable the other entry and put data into the target
+      ansible.builtin.raw: |
+        set -eu
+        uci set fstab.unrelated.enabled=0
+        uci commit fstab
+        mkdir -p /mnt/molecule
+        touch /mnt/molecule/keep
+      changed_when: true
+
+    - name: Attempt to mount over existing data
+      block:
+        - name: Mount over a non-empty target
+          ansible.builtin.include_role:
+            name: router_storage
+          vars:
+            router_storage_mounts: "{{ router_storage_test_mounts }}"
+        - name: Fail because the non-empty target was accepted
+          ansible.builtin.fail:
+            msg: accepted
+      rescue:
+        - name: Verify the non-empty target was rejected
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name
+                == 'Check external storage before changing fstab'
+              - >-
+                'is not empty' in ansible_failed_result.results[0].stdout
+
+    - name: Read the managed section after all rejections
+      ansible.builtin.raw: |
+        uci -q get fstab.router_storage_molecule || echo absent
+        rm /mnt/molecule/keep
+      register: router_storage_test_rejected
+      changed_when: true
+
+    - name: Verify rejected mounts left fstab unchanged
+      ansible.builtin.assert:
+        that:
+          - router_storage_test_rejected.stdout | trim == 'absent'
 
     - name: Configure the external mount
       block:
@@ -2308,6 +2374,9 @@
             name: router_storage
           vars:
             router_storage_mounts: "{{ router_storage_test_mounts }}"
+        - name: Fail because the fake mount was accepted
+          ansible.builtin.fail:
+            msg: accepted
       rescue:
         - name: Verify only the mount verification failed
           ansible.builtin.assert:
@@ -2332,7 +2401,7 @@
             "target='/mnt/molecule'" in router_storage_test_fstab.stdout
           - "'fstype=\\'ext4\\'' in router_storage_test_fstab.stdout"
           - "'enabled=\\'1\\'' in router_storage_test_fstab.stdout"
-          - router_storage_test_fstab.stdout_lines[-2] | trim == '/mnt/molecule'
+          - router_storage_test_fstab.stdout_lines[-2] | trim == '/mnt/other'
           - router_storage_test_fstab.stdout_lines[-1] | trim == 'pending='
 
     - name: Restore the container

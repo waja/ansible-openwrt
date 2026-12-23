@@ -99,8 +99,8 @@ on the router, after the driver is installed.
     ansible-playbook -i inventory.ini playbooks/storage.yml --limit router1
 
 The role writes one `router_storage_<name>` section to
-`/etc/config/fstab`, enables the fstab service, and runs `block mount`,
-which also mounts any other enabled fstab entry. It stops before changing
+`/etc/config/fstab`, enables the fstab service, and runs `block mount` if
+the target is not mounted yet. It stops before changing
 fstab if the UUID is missing, the target holds data, or another enabled
 entry uses the same UUID or target. If mounting itself fails, the section
 stays in place and the role reports an error.
@@ -111,7 +111,25 @@ on the router:
     uci delete fstab.router_storage_<name>
     uci commit fstab
 
+### Side effects of `block mount`
+
+`block mount` cannot be limited to one entry. It does what OpenWrt also
+does at boot, so it can affect other storage:
+
+- mounts every other enabled fstab entry that is present and not mounted
+- enables configured swap partitions and swap files
+- runs a filesystem check first where `check_fs` is set
+- creates missing mount directories and replaces a symlink at a mount point
+- mounts unlisted filesystems below `/mnt` if `anon_mount` is set, and
+  enables unlisted swap partitions if `anon_swap` is set
+
+It does not unmount anything. Before the first run, check `uci show fstab`
+and disable entries that must not be activated now.
+
 Not supported: other filesystems and mount options.
+
+The role has not been tested on hardware yet. A test on a MikroTik hEX is
+still pending, and Molecule cannot mount filesystems.
 
 ## Full upstream expansion script
 
