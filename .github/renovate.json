@@ -16,10 +16,21 @@
   ],
   "packageRules": [
     {
-      "description": "Enable indirect pip-compile dependency updates",
+      "description": "Enable indirect pip-compile dependency updates and normalize generated headers",
       "matchManagers": ["pip-compile"],
       "matchDepTypes": ["indirect"],
-      "enabled": true
+      "enabled": true,
+      "postUpgradeTasks": {
+        "commands": [
+          "bash scripts/normalize-ci-lockfile-headers.sh requirements/ci/ansible-test.txt requirements/ci/lint.txt requirements/ci/molecule.txt"
+        ],
+        "fileFilters": [
+          "requirements/ci/ansible-test.txt",
+          "requirements/ci/lint.txt",
+          "requirements/ci/molecule.txt"
+        ],
+        "executionMode": "update"
+      }
     },
     {
       "matchDatasources": [
