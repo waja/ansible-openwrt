@@ -23,15 +23,27 @@
   ansible.builtin.assert:
     that:
       - >-
-        router_storage_mounts | map(attribute='name') | unique | length
+        router_storage_mounts | map(attribute='name')
+        | unique(case_sensitive=true) | length
         == router_storage_mounts | length
       - >-
         router_storage_mounts | map(attribute='uuid') | map('lower')
         | unique | length == router_storage_mounts | length
       - >-
         router_storage_mounts | map(attribute='target', default='/opt')
-        | unique | length == router_storage_mounts | length
+        | unique(case_sensitive=true) | length
+        == router_storage_mounts | length
     fail_msg: External storage mount names, UUIDs, and targets must be unique.
+
+- name: Reject nested external storage targets
+  ansible.builtin.assert:
+    that:
+      - >-
+        router_storage_mounts | map(attribute='target', default='/opt')
+        | select('match', '^' ~ item.target | default('/opt') ~ '/')
+        | list | length == 0
+    fail_msg: External storage mount targets must not contain one another.
+  loop: "{{ router_storage_mounts }}"
 
 - name: Install external storage packages
   action: "community.openwrt.{{ openwrt_package_manager }}"
@@ -71,10 +83,22 @@
       sed -n 's/^\(fstab\.[^.=]*\)=mount$/\1/p'); do
       [ "$section" != "$own" ] || continue
       [ "$(uci -q get "$section.enabled")" != 0 ] || continue
+      other=$(uci -q get "$section.target") || other=
       if [ "$(uci -q get "$section.uuid" | tr A-F a-f)" = "$uuid" ] ||
-        [ "$(uci -q get "$section.target")" = "$target" ]; then
+        [ "$other" = "$target" ]; then
         echo "$section already uses this UUID or target"
         exit 1
+      fi
+      if [ -n "$other" ]; then
+        case "$other/" in
+          "$target"/*) nested=1 ;;
+          *) nested= ;;
+        esac
+        case "$target/" in "$other"/*) nested=1 ;; esac
+        if [ -n "$nested" ]; then
+          echo "$section has a target nested with $target"
+          exit 1
+        fi
       fi
     done
   changed_when: false
