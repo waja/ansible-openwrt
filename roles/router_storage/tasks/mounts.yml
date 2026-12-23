@@ -68,6 +68,10 @@
       echo "No ext4 filesystem with UUID $uuid found"
       exit 1
     fi
+    if [ "$(printf '%s\n' "$device" | wc -l)" -ne 1 ]; then
+      echo "UUID $uuid matches more than one device"
+      exit 1
+    fi
     mounted=$(awk -v t="$target" '$2 == t { d = $1 } END { print d }' \
       /proc/mounts)
     if [ -n "$mounted" ]; then
@@ -75,9 +79,15 @@
         echo "$target is already used by $mounted"
         exit 1
       fi
-    elif [ -n "$(ls -A "$target" 2>/dev/null)" ]; then
-      echo "$target is not empty, refusing to hide existing data"
-      exit 1
+    elif [ -e "$target" ]; then
+      if ! content=$(ls -A "$target"); then
+        echo "Cannot list $target"
+        exit 1
+      fi
+      if [ -n "$content" ]; then
+        echo "$target is not empty, refusing to hide existing data"
+        exit 1
+      fi
     fi
     for section in $(uci -q show fstab |
       sed -n 's/^\(fstab\.[^.=]*\)=mount$/\1/p'); do

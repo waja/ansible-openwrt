@@ -101,7 +101,8 @@ on the router, after the driver is installed.
 The role writes one `router_storage_<name>` section to
 `/etc/config/fstab`, enables the fstab service, and runs `block mount` if
 the target is not mounted yet. It stops before changing
-fstab if the UUID is missing, the target holds data, or another enabled
+fstab if the UUID does not match exactly one ext4 device, the target holds
+data or cannot be listed, or another enabled
 entry uses the same UUID or target. Targets must not be nested inside each
 other or inside the target of another enabled entry. If mounting itself fails, the section
 stays in place and the role reports an error.
