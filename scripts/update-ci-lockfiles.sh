@@ -3,9 +3,6 @@
 # scripts/update-ci-lockfiles.sh
 set -eu
 
-# shellcheck source=scripts/normalize-ci-lockfile-headers.sh
-source "$(dirname -- "${BASH_SOURCE[0]}")/normalize-ci-lockfile-headers.sh"
-
 main() {
   readonly pip_tools_requirements="requirements/ci/pip-tools.in"
   local pip_tools_version
@@ -32,7 +29,6 @@ main() {
       --output-file="$lockfile" \
       "${shared_requirements}" \
       "requirements/ci/${group}.in"
-    normalize_lockfile_header "$lockfile"
   done
 }
 
