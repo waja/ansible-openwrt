@@ -2229,3 +2229,116 @@
 
     - name: Verify declarative inter-zone forwardings
       ansible.builtin.include_tasks: tasks/verify_firewall_forwardings.yml
+
+- name: Verify external storage mount configuration
+  hosts: all
+  gather_facts: false
+  vars:
+    router_storage_test_mounts:
+      - name: molecule
+        uuid: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+        target: /mnt/molecule
+  tasks:
+    - name: Include role community.openwrt.init
+      ansible.builtin.include_role:
+        name: community.openwrt.init
+
+    - name: Attempt to mount a missing filesystem
+      block:
+        - name: Mount a missing filesystem
+          ansible.builtin.include_role:
+            name: router_storage
+          vars:
+            router_storage_mounts: "{{ router_storage_test_mounts }}"
+        - name: Fail because the missing filesystem was accepted
+          ansible.builtin.fail:
+            msg: accepted
+      rescue:
+        - name: Verify the missing filesystem was rejected
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name
+                == 'Check external storage before changing fstab'
+
+    # Containers cannot mount. A fake block command covers the fstab
+    # handling, so the final mount verification is expected to fail.
+    - name: Replace the block command with a fake
+      ansible.builtin.raw: |
+        set -eu
+        mv /sbin/block /tmp/block.orig
+        cat > /sbin/block <<'EOS'
+        #!/bin/sh
+        [ "$1" != info ] || echo '/dev/sda1: UUID="'\
+        'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" VERSION="1.0" TYPE="ext4"'
+        EOS
+        chmod 0755 /sbin/block
+        uci set fstab.unrelated=mount
+        uci set fstab.unrelated.target=/mnt/molecule
+        uci set fstab.unrelated.enabled=1
+        uci commit fstab
+      changed_when: true
+
+    - name: Attempt to reuse the target of another fstab entry
+      block:
+        - name: Mount over another entry
+          ansible.builtin.include_role:
+            name: router_storage
+          vars:
+            router_storage_mounts: "{{ router_storage_test_mounts }}"
+        - name: Fail because the conflict was accepted
+          ansible.builtin.fail:
+            msg: accepted
+      rescue:
+        - name: Verify the conflict was rejected
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name
+                == 'Check external storage before changing fstab'
+
+    - name: Disable the other fstab entry
+      ansible.builtin.raw: uci set fstab.unrelated.enabled=0; uci commit fstab
+      changed_when: true
+
+    - name: Configure the external mount
+      block:
+        - name: Mount the fake filesystem
+          ansible.builtin.include_role:
+            name: router_storage
+          vars:
+            router_storage_mounts: "{{ router_storage_test_mounts }}"
+      rescue:
+        - name: Verify only the mount verification failed
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_task.name == 'Mount and verify external storage'
+
+    - name: Read the resulting fstab state
+      ansible.builtin.raw: |
+        uci -q show fstab.router_storage_molecule
+        uci -q get fstab.unrelated.target
+        echo "pending=$(uci changes fstab)"
+      register: router_storage_test_fstab
+      changed_when: false
+
+    - name: Verify persistence and preserved entries
+      ansible.builtin.assert:
+        that:
+          - >-
+            "uuid='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'"
+            in router_storage_test_fstab.stdout
+          - >-
+            "target='/mnt/molecule'" in router_storage_test_fstab.stdout
+          - "'fstype=\\'ext4\\'' in router_storage_test_fstab.stdout"
+          - "'enabled=\\'1\\'' in router_storage_test_fstab.stdout"
+          - router_storage_test_fstab.stdout_lines[-2] | trim == '/mnt/molecule'
+          - router_storage_test_fstab.stdout_lines[-1] | trim == 'pending='
+
+    - name: Restore the container
+      ansible.builtin.raw: |
+        mv /tmp/block.orig /sbin/block
+        uci delete fstab.router_storage_molecule
+        uci delete fstab.unrelated
+        uci commit fstab
+      changed_when: true

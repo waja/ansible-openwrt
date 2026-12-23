@@ -1,6 +1,6 @@
 # playbooks/storage.yml
 ---
-- name: Inspect and optionally expand OpenWrt root storage
+- name: Manage OpenWrt root and external storage
   hosts: openwrt
   gather_facts: false
 

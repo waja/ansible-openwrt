@@ -1,0 +1,127 @@
+# roles/router_storage/tasks/mounts.yml
+---
+- name: Validate external storage mounts
+  ansible.builtin.assert:
+    that:
+      - item.name is defined
+      - item.name is match('^[A-Za-z0-9_]+$')
+      - item.uuid is defined
+      - >-
+        item.uuid is match(
+        '^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$')
+      - item.target | default('/opt') is match('^(/[A-Za-z0-9_-]+)+$')
+      - >-
+        item.target | default('/opt') is not match(
+        '^/(bin|dev|etc|lib|overlay|proc|rom|root|sbin|sys|tmp|usr|var|www)(/|$)')
+    fail_msg: >-
+      Each router_storage_mounts entry needs a name (letters, digits,
+      underscores), an ext4 UUID, and an optional target outside system
+      directories.
+  loop: "{{ router_storage_mounts }}"
+
+- name: Reject duplicate external storage mounts
+  ansible.builtin.assert:
+    that:
+      - >-
+        router_storage_mounts | map(attribute='name') | unique | length
+        == router_storage_mounts | length
+      - >-
+        router_storage_mounts | map(attribute='uuid') | map('lower')
+        | unique | length == router_storage_mounts | length
+      - >-
+        router_storage_mounts | map(attribute='target', default='/opt')
+        | unique | length == router_storage_mounts | length
+    fail_msg: External storage mount names, UUIDs, and targets must be unique.
+
+- name: Install external storage packages
+  action: "community.openwrt.{{ openwrt_package_manager }}"
+  args:
+    name: >-
+      {{ (['block-mount', 'kmod-fs-ext4']
+          + router_storage_mounts
+          | map(attribute='packages', default=[]) | flatten)
+         | unique | join(',') }}
+    state: present
+    update_cache: true
+
+- name: Check external storage before changing fstab
+  ansible.builtin.raw: |
+    set -eu
+    uuid='{{ item.uuid | lower }}'
+    target='{{ item.target | default('/opt') }}'
+    own='fstab.router_storage_{{ item.name }}'
+    device=$(block info |
+      grep -i ": UUID=\"$uuid\".* TYPE=\"ext4\"" | cut -d: -f1)
+    if [ -z "$device" ]; then
+      echo "No ext4 filesystem with UUID $uuid found"
+      exit 1
+    fi
+    mounted=$(awk -v t="$target" '$2 == t { d = $1 } END { print d }' \
+      /proc/mounts)
+    if [ -n "$mounted" ]; then
+      if [ "$mounted" != "$device" ]; then
+        echo "$target is already used by $mounted"
+        exit 1
+      fi
+    elif [ -n "$(ls -A "$target" 2>/dev/null)" ]; then
+      echo "$target is not empty, refusing to hide existing data"
+      exit 1
+    fi
+    for section in $(uci -q show fstab |
+      sed -n 's/^\(fstab\.[^.=]*\)=mount$/\1/p'); do
+      [ "$section" != "$own" ] || continue
+      [ "$(uci -q get "$section.enabled")" != 0 ] || continue
+      if [ "$(uci -q get "$section.uuid" | tr A-F a-f)" = "$uuid" ] ||
+        [ "$(uci -q get "$section.target")" = "$target" ]; then
+        echo "$section already uses this UUID or target"
+        exit 1
+      fi
+    done
+  changed_when: false
+  loop: "{{ router_storage_mounts }}"
+
+- name: Configure persistent external storage mounts
+  community.openwrt.uci:
+    command: section
+    config: fstab
+    type: mount
+    name: "router_storage_{{ item.name }}"
+    value:
+      uuid: "{{ item.uuid | lower }}"
+      target: "{{ item.target | default('/opt') }}"
+      fstype: ext4
+      enabled: '1'
+    replace: true
+    autocommit: true
+  loop: "{{ router_storage_mounts }}"
+
+- name: Enable mounting at boot
+  ansible.builtin.raw: |
+    set -eu
+    if ! /etc/init.d/fstab enabled; then
+      /etc/init.d/fstab enable
+      echo enabled-now
+    fi
+  register: router_storage_fstab_enable
+  changed_when: "'enabled-now' in router_storage_fstab_enable.stdout"
+
+- name: Mount and verify external storage
+  ansible.builtin.raw: |
+    set -eu
+    uuid='{{ item.uuid | lower }}'
+    target='{{ item.target | default('/opt') }}'
+    mounted() {
+      awk -v t="$target" '$2 == t { d = $1 } END { print d }' /proc/mounts
+    }
+    if [ -z "$(mounted)" ]; then
+      block mount
+      echo mounted-now
+    fi
+    device=$(block info | grep -i ": UUID=\"$uuid\"" | cut -d: -f1)
+    if [ -z "$device" ] || [ "$(mounted)" != "$device" ]; then
+      echo "UUID $uuid is not mounted at $target, see logread or reboot"
+      exit 1
+    fi
+  register: router_storage_mount
+  changed_when: "'mounted-now' in router_storage_mount.stdout"
+  loop: "{{ router_storage_mounts }}"

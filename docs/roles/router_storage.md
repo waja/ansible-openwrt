@@ -67,7 +67,7 @@ for disposable x86/64 test VMs. The official procedure and its limitations
 are documented at
 [OpenWrt: Expanding root partition and filesystem](https://openwrt.org/docs/guide-user/advanced/expand_root).
 
-## Current limitations
+## Root expansion limitations
 
 - Detection and expansion are limited to x86/64 SquashFS combined images.
 - Supported root disks are currently /dev/sdX and /dev/vdX.
@@ -78,6 +78,40 @@ are documented at
   may need a different wait strategy.
 - Full expansion has been validated on a disposable OpenWrt 25.12.5
   x86/64 VM clone. The original Proxmox template was not modified.
+
+## Mount external storage
+
+The role can mount existing ext4 filesystems, for example an SD card at
+`/opt`. It is disabled by default and independent of root expansion. The
+role never partitions or formats a device.
+
+    router_storage_mounts:
+      - name: opt
+        uuid: 00000000-0000-0000-0000-000000000000
+        target: /opt
+        packages:
+          - kmod-mmc-mtk
+
+`target` defaults to `/opt`. `packages` lists hardware drivers, such as
+`kmod-mmc-mtk` for the MikroTik hEX S. Read the UUID with `block info`
+on the router, after the driver is installed.
+
+    ansible-playbook -i inventory.ini playbooks/storage.yml --limit router1
+
+The role writes one `router_storage_<name>` section to
+`/etc/config/fstab`, enables the fstab service, and runs `block mount`,
+which also mounts any other enabled fstab entry. It stops before changing
+fstab if the UUID is missing, the target holds data, or another enabled
+entry uses the same UUID or target. If mounting itself fails, the section
+stays in place and the role reports an error.
+
+Removing an entry from the inventory does not remove the mount. Delete it
+on the router:
+
+    uci delete fstab.router_storage_<name>
+    uci commit fstab
+
+Not supported: other filesystems and mount options.
 
 ## Full upstream expansion script
 
