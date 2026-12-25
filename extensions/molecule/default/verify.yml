@@ -2533,6 +2533,7 @@
             [ ! -L /tmp/ls.orig ] || mv /tmp/ls.orig /bin/ls
             [ ! -L /mnt/molecule ] || rm /mnt/molecule
             rm -f /tmp/block.devices /mnt/molecule/keep
+            [ ! -d /mnt/molecule ] || rmdir /mnt/molecule
             uci -q delete fstab.router_storage_molecule || true
             uci -q delete fstab.unrelated || true
             uci commit fstab
