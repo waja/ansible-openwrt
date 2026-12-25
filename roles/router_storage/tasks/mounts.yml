@@ -89,6 +89,12 @@
         echo "$target is already used by $mounted"
         exit 1
       fi
+      root=$(awk -v t="$target" '$5 == t { r = $4 } END { print r }' \
+        /proc/self/mountinfo)
+      if [ "$root" != / ]; then
+        echo "$target only shows the subdirectory $root, unmount it first"
+        exit 1
+      fi
     elif [ -n "$elsewhere" ]; then
       echo "UUID $uuid is already mounted at $elsewhere, unmount it first"
       exit 1

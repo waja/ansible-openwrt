@@ -2459,6 +2459,25 @@
               Check external storage before changing fstab
             router_storage_test_message: already mounted at /proc
 
+        - name: Use the device behind the bind mount
+          ansible.builtin.raw: |
+            set -eu
+            awk '$2 == "/mnt/bind" { print $1 }' /proc/mounts \
+              > /tmp/block.devices
+            [ -s /tmp/block.devices ]
+          changed_when: true
+
+        - name: Reject a target that shows only a part of the filesystem
+          ansible.builtin.include_tasks: tasks/verify_storage_rejected.yml
+          vars:
+            router_storage_test_case:
+              - name: molecule
+                uuid: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+                target: /mnt/bind
+            router_storage_test_task: >-
+              Check external storage before changing fstab
+            router_storage_test_message: only shows the subdirectory
+
         - name: Restore the single unmounted device
           ansible.builtin.raw: echo /dev/sda1 > /tmp/block.devices
           changed_when: true
