@@ -130,8 +130,9 @@ and disable entries that must not be activated now.
 
 Not supported: other filesystems and mount options.
 
-The role has not been tested on hardware yet. A test on a MikroTik hEX is
-still pending, and Molecule cannot mount filesystems.
+Molecule cannot mount filesystems. Mounting, an unchanged second run, and
+the mount after a reboot were validated on a MikroTik hEX S with OpenWrt
+25.12.6 and an ext4 SD card. The packages were already installed.
 
 ## Full upstream expansion script
 

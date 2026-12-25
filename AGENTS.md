@@ -18,7 +18,8 @@ Molecule tests run in Docker against the OpenWrt releases listed in
 
 - `playbooks/site.yml` – standard configuration for all OpenWrt routers
 - `playbooks/audit_packages.yml` – optional installed-package comparison
-- `playbooks/storage.yml` – optional root storage inspection and expansion
+- `playbooks/storage.yml` – optional root storage inspection and expansion,
+  and external ext4 mounts
 - `docs/configuration.md` – router configuration overview, playbook usage,
   inventory organization, and links to role-specific guides
 - `docs/roles/<role_name>.md` – detailed configuration guide for each
