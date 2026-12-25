@@ -74,11 +74,16 @@
     fi
     mounted=$(awk -v t="$target" '$2 == t { d = $1 } END { print d }' \
       /proc/mounts)
+    elsewhere=$(awk -v d="$device" '$1 == d { print $2; exit }' \
+      /proc/mounts)
     if [ -n "$mounted" ]; then
       if [ "$mounted" != "$device" ]; then
         echo "$target is already used by $mounted"
         exit 1
       fi
+    elif [ -n "$elsewhere" ]; then
+      echo "UUID $uuid is already mounted at $elsewhere, unmount it first"
+      exit 1
     elif [ -e "$target" ]; then
       if ! content=$(ls -A "$target"); then
         echo "Cannot list $target"
@@ -153,7 +158,10 @@
     fi
     device=$(block info | grep -i ": UUID=\"$uuid\"" | cut -d: -f1)
     if [ -z "$device" ] || [ "$(mounted)" != "$device" ]; then
-      echo "UUID $uuid is not mounted at $target, see logread or reboot"
+      section='fstab.router_storage_{{ item.name }}'
+      echo "UUID $uuid is not mounted at $target, see logread or reboot."
+      echo "$section stays enabled. To remove it, run on the router:"
+      echo "uci delete $section && uci commit fstab"
       exit 1
     fi
   register: router_storage_mount

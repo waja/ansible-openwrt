@@ -2312,12 +2312,13 @@
             cat > /sbin/block <<'EOS'
             #!/bin/sh
             [ "$1" = info ] || exit 0
-            for dev in sda1 $(cat /tmp/block.extra 2>/dev/null); do
-              echo "/dev/$dev:" 'UUID="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"' \
+            for dev in $(cat /tmp/block.devices); do
+              echo "$dev:" 'UUID="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"' \
                 'VERSION="1.0" TYPE="ext4"'
             done
             EOS
             chmod 0755 /sbin/block
+            echo /dev/sda1 > /tmp/block.devices
             uci set fstab.unrelated=mount
             uci set fstab.unrelated.target=/mnt/molecule
             uci set fstab.unrelated.enabled=1
@@ -2406,7 +2407,7 @@
           ansible.builtin.raw: |
             set -eu
             mv /tmp/ls.orig /bin/ls
-            echo sdb1 > /tmp/block.extra
+            echo /dev/sdb1 >> /tmp/block.devices
           changed_when: true
 
         - name: Reject a UUID found on two devices
@@ -2417,8 +2418,21 @@
               Check external storage before changing fstab
             router_storage_test_message: more than one device
 
-        - name: Remove the second device
-          ansible.builtin.raw: rm /tmp/block.extra
+        # The fake device "proc" is listed in /proc/mounts at /proc.
+        - name: Pretend the filesystem is mounted at another target
+          ansible.builtin.raw: echo proc > /tmp/block.devices
+          changed_when: true
+
+        - name: Reject a filesystem mounted at another target
+          ansible.builtin.include_tasks: tasks/verify_storage_rejected.yml
+          vars:
+            router_storage_test_case: "{{ router_storage_test_mounts }}"
+            router_storage_test_task: >-
+              Check external storage before changing fstab
+            router_storage_test_message: already mounted at /proc
+
+        - name: Restore the single unmounted device
+          ansible.builtin.raw: echo /dev/sda1 > /tmp/block.devices
           changed_when: true
 
         - name: Configure the external mount
@@ -2438,6 +2452,9 @@
                   - >-
                     ansible_failed_task.name
                     == 'Mount and verify external storage'
+                  - >-
+                    'uci delete fstab.router_storage_molecule'
+                    in (ansible_failed_result | string)
 
         - name: Read the resulting fstab state
           ansible.builtin.raw: |
@@ -2467,7 +2484,7 @@
           ansible.builtin.raw: |
             [ ! -e /tmp/block.orig ] || mv /tmp/block.orig /sbin/block
             [ ! -e /tmp/ls.orig ] || mv /tmp/ls.orig /bin/ls
-            rm -f /tmp/block.extra /mnt/molecule/keep
+            rm -f /tmp/block.devices /mnt/molecule/keep
             uci -q delete fstab.router_storage_molecule || true
             uci -q delete fstab.unrelated || true
             uci commit fstab
