@@ -99,6 +99,7 @@
       [ "$section" != "$own" ] || continue
       [ "$(uci -q get "$section.enabled")" != 0 ] || continue
       other=$(uci -q get "$section.target") || other=
+      [ "$other" = / ] || other=${other%/}
       if [ "$(uci -q get "$section.uuid" | tr A-F a-f)" = "$uuid" ] ||
         [ "$other" = "$target" ]; then
         echo "$section already uses this UUID or target"
@@ -153,7 +154,7 @@
       awk -v t="$target" '$2 == t { d = $1 } END { print d }' /proc/mounts
     }
     if [ -z "$(mounted)" ]; then
-      block mount
+      block mount || echo "block mount failed"
       echo mounted-now
     fi
     device=$(block info | grep -i ": UUID=\"$uuid\"" | cut -d: -f1)

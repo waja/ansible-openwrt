@@ -2311,7 +2311,7 @@
             [ -e /tmp/block.orig ] || mv /sbin/block /tmp/block.orig
             cat > /sbin/block <<'EOS'
             #!/bin/sh
-            [ "$1" = info ] || exit 0
+            [ "$1" = info ] || exit 1
             for dev in $(cat /tmp/block.devices); do
               echo "$dev:" 'UUID="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"' \
                 'VERSION="1.0" TYPE="ext4"'
@@ -2365,6 +2365,21 @@
               Check external storage before changing fstab
             router_storage_test_message: nested with
 
+        - name: Make the other entry a parent with a trailing slash
+          ansible.builtin.raw: |
+            set -eu
+            uci set fstab.unrelated.target=/mnt/
+            uci commit fstab
+          changed_when: true
+
+        - name: Reject a target below an entry with a trailing slash
+          ansible.builtin.include_tasks: tasks/verify_storage_rejected.yml
+          vars:
+            router_storage_test_case: "{{ router_storage_test_mounts }}"
+            router_storage_test_task: >-
+              Check external storage before changing fstab
+            router_storage_test_message: nested with
+
         - name: Disable the other entry and put data into the target
           ansible.builtin.raw: |
             set -eu
@@ -2386,7 +2401,7 @@
           ansible.builtin.raw: |
             set -eu
             rm /mnt/molecule/keep
-            [ -e /tmp/ls.orig ] || mv /bin/ls /tmp/ls.orig
+            [ -L /tmp/ls.orig ] || mv /bin/ls /tmp/ls.orig
             cat > /bin/ls <<'EOS'
             #!/bin/sh
             [ "$*" != "-A /mnt/molecule" ] || exit 1
@@ -2476,14 +2491,14 @@
               - "'enabled=\\'1\\'' in router_storage_test_fstab.stdout"
               - >-
                 router_storage_test_fstab.stdout_lines[-2] | trim
-                == '/mnt/molecule/sub'
+                == '/mnt/'
               - router_storage_test_fstab.stdout_lines[-1] | trim == 'pending='
 
       always:
         - name: Restore the container
           ansible.builtin.raw: |
             [ ! -e /tmp/block.orig ] || mv /tmp/block.orig /sbin/block
-            [ ! -e /tmp/ls.orig ] || mv /tmp/ls.orig /bin/ls
+            [ ! -L /tmp/ls.orig ] || mv /tmp/ls.orig /bin/ls
             rm -f /tmp/block.devices /mnt/molecule/keep
             uci -q delete fstab.router_storage_molecule || true
             uci -q delete fstab.unrelated || true
