@@ -1,0 +1,33 @@
+# extensions/molecule/default/tasks/verify_storage_rejected.yml
+---
+- name: Read fstab before the rejected mount
+  ansible.builtin.raw: cat /etc/config/fstab; uci changes fstab
+  register: router_storage_test_before
+  changed_when: false
+
+- name: Attempt a mount that must be rejected
+  block:
+    - name: Run the storage role
+      ansible.builtin.include_role:
+        name: router_storage
+      vars:
+        router_storage_mounts: "{{ router_storage_test_case }}"
+    - name: Fail because the mount was accepted
+      ansible.builtin.fail:
+        msg: accepted
+  rescue:
+    - name: Verify the mount was rejected for the expected reason
+      ansible.builtin.assert:
+        that:
+          - ansible_failed_task.name == router_storage_test_task
+          - router_storage_test_message in (ansible_failed_result | string)
+
+- name: Read fstab after the rejected mount
+  ansible.builtin.raw: cat /etc/config/fstab; uci changes fstab
+  register: router_storage_test_after
+  changed_when: false
+
+- name: Verify the whole fstab configuration is unchanged
+  ansible.builtin.assert:
+    that:
+      - router_storage_test_after.stdout == router_storage_test_before.stdout

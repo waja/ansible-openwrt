@@ -23,7 +23,8 @@ inventory and customize variables there.
   router against a saved package-list baseline. It reports differences but
   does not install or remove packages to reconcile them.
 - `playbooks/storage.yml` inspects supported x86/64 SquashFS storage and
-  can optionally expand the root partition and writable overlay.
+  can optionally expand the root partition and writable overlay. It can
+  also mount existing external ext4 filesystems.
 
 All playbooks target the `openwrt` inventory group.
 
@@ -226,7 +227,7 @@ See the [router configuration overview](docs/configuration.md) for playbook usag
 - `roles/router_librenms/` — optional LibreNMS wireless sensor integration
 - `roles/router_tailscale/` — optional Tailscale daemon and tailnet setup
 - `roles/router_package_audit/` — package baseline comparison
-- `roles/router_storage/` — root storage detection and optional expansion
+- `roles/router_storage/` — root storage expansion and external mounts
 - `roles/router_owut/` — optional, read-only firmware update checks
 - `requirements.yml` — pinned Ansible role and collection dependencies
 - `extensions/molecule/default/` — Molecule test scenario

@@ -67,7 +67,7 @@ for disposable x86/64 test VMs. The official procedure and its limitations
 are documented at
 [OpenWrt: Expanding root partition and filesystem](https://openwrt.org/docs/guide-user/advanced/expand_root).
 
-## Current limitations
+## Root expansion limitations
 
 - Detection and expansion are limited to x86/64 SquashFS combined images.
 - Supported root disks are currently /dev/sdX and /dev/vdX.
@@ -78,6 +78,73 @@ are documented at
   may need a different wait strategy.
 - Full expansion has been validated on a disposable OpenWrt 25.12.5
   x86/64 VM clone. The original Proxmox template was not modified.
+
+## Mount external storage
+
+The role can mount existing ext4 filesystems, for example an SD card at
+`/opt`. It is disabled by default and independent of root expansion. The
+role never partitions or formats a device.
+
+    router_storage_mounts:
+      - name: opt
+        uuid: 00000000-0000-0000-0000-000000000000
+        target: /opt
+        packages:
+          - kmod-mmc-mtk
+
+`target` defaults to `/opt`. `packages` lists hardware drivers, such as
+`kmod-mmc-mtk` for the MikroTik hEX S. Read the UUID with `block info`
+on the router, after the driver is installed.
+
+    ansible-playbook -i inventory.ini playbooks/storage.yml --limit router1
+
+The role writes one `router_storage_<name>` section to
+`/etc/config/fstab`, enables the fstab service, and runs `block mount` if
+the target is not mounted yet. It stops before changing
+fstab if the UUID does not match exactly one ext4 device, the filesystem
+is already mounted at another target, the target is a bind mount of only a
+subdirectory of that filesystem, the target contains a symlink, holds data
+or cannot be listed, or another enabled entry uses the same UUID or target.
+Targets must not be nested inside each other or inside the target of
+another enabled entry. If mounting itself fails, the section stays in place
+and the role reports an error with the commands to remove it.
+
+With several mounts, all entries are checked before any of them is written.
+If one of them fails to mount afterwards, the others stay mounted.
+
+Do not run the role twice at the same time against the same router. The
+runs do not lock each other out, so the last one to write an entry wins,
+and after a reboot another filesystem may be mounted than the one verified.
+
+To change `target` later, unmount the filesystem on the router first, for
+example with `umount /opt`, and then run the role again.
+
+Removing an entry from the inventory does not remove the mount. Delete it
+on the router:
+
+    uci delete fstab.router_storage_<name>
+    uci commit fstab
+
+### Side effects of `block mount`
+
+`block mount` cannot be limited to one entry. It does what OpenWrt also
+does at boot, so it can affect other storage:
+
+- mounts every other enabled fstab entry that is present and not mounted
+- enables configured swap partitions and swap files
+- runs a filesystem check first where `check_fs` is set
+- creates missing mount directories and replaces a symlink at a mount point
+- mounts unlisted filesystems below `/mnt` if `anon_mount` is set, and
+  enables unlisted swap partitions if `anon_swap` is set
+
+It does not unmount anything. Before the first run, check `uci show fstab`
+and disable entries that must not be activated now.
+
+Not supported: other filesystems and mount options.
+
+Molecule cannot mount filesystems. Mounting, an unchanged second run, and
+the mount after a reboot were validated on a MikroTik hEX S with OpenWrt
+25.12.6 and an ext4 SD card. The packages were already installed.
 
 ## Full upstream expansion script
 

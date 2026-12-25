@@ -9,6 +9,9 @@ platforms:
     pre_build_image: true
     tmpfs:
       - /tmp:exec,mode=1777
+    # A bind mount that shows only a part of its filesystem.
+    volumes:
+      - /etc/hostname:/mnt/bind:ro
 provisioner:
   name: ansible
   config_options:
