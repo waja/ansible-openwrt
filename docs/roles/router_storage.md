@@ -102,11 +102,14 @@ The role writes one `router_storage_<name>` section to
 `/etc/config/fstab`, enables the fstab service, and runs `block mount` if
 the target is not mounted yet. It stops before changing
 fstab if the UUID does not match exactly one ext4 device, the filesystem
-is already mounted at another target, the target holds data or cannot be
-listed, or another enabled entry uses the same UUID or target. Targets must
-not be nested inside each other or inside the target of another enabled
-entry. If mounting itself fails, the section stays in place and the role
-reports an error with the commands to remove it.
+is already mounted at another target, the target contains a symlink, holds
+data or cannot be listed, or another enabled entry uses the same UUID or
+target. Targets must not be nested inside each other or inside the target of
+another enabled entry. If mounting itself fails, the section stays in place
+and the role reports an error with the commands to remove it.
+
+With several mounts, all entries are checked before any of them is written.
+If one of them fails to mount afterwards, the others stay mounted.
 
 To change `target` later, unmount the filesystem on the router first, for
 example with `umount /opt`, and then run the role again.

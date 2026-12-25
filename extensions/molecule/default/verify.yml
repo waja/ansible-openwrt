@@ -2380,9 +2380,22 @@
               Check external storage before changing fstab
             router_storage_test_message: nested with
 
+        - name: Make the target a symlink
+          ansible.builtin.raw: ln -s /tmp /mnt/molecule
+          changed_when: true
+
+        - name: Reject a symlink as target
+          ansible.builtin.include_tasks: tasks/verify_storage_rejected.yml
+          vars:
+            router_storage_test_case: "{{ router_storage_test_mounts }}"
+            router_storage_test_task: >-
+              Check external storage before changing fstab
+            router_storage_test_message: is a symlink
+
         - name: Disable the other entry and put data into the target
           ansible.builtin.raw: |
             set -eu
+            rm /mnt/molecule
             uci set fstab.unrelated.enabled=0
             uci commit fstab
             mkdir -p /mnt/molecule
@@ -2499,6 +2512,7 @@
           ansible.builtin.raw: |
             [ ! -e /tmp/block.orig ] || mv /tmp/block.orig /sbin/block
             [ ! -L /tmp/ls.orig ] || mv /tmp/ls.orig /bin/ls
+            [ ! -L /mnt/molecule ] || rm /mnt/molecule
             rm -f /tmp/block.devices /mnt/molecule/keep
             uci -q delete fstab.router_storage_molecule || true
             uci -q delete fstab.unrelated || true

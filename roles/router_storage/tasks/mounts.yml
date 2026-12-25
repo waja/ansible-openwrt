@@ -72,6 +72,14 @@
       echo "UUID $uuid matches more than one device"
       exit 1
     fi
+    path=$target
+    while [ -n "$path" ]; do
+      if [ -L "$path" ]; then
+        echo "$path is a symlink, use the real path as target"
+        exit 1
+      fi
+      path=${path%/*}
+    done
     mounted=$(awk -v t="$target" '$2 == t { d = $1 } END { print d }' \
       /proc/mounts)
     elsewhere=$(awk -v d="$device" '$1 == d { print $2; exit }' \
