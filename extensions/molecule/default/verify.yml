@@ -938,6 +938,68 @@
         that:
           - router_firewall_reflection_pending_changes.stdout | length == 0
 
+    - name: Create a referenced zone whose name differs from its section ID
+      community.openwrt.uci:
+        autocommit: true
+        operations:
+          - command: section
+            config: firewall
+            type: zone
+            name: ref_id_zone
+            value:
+              name: ref_current
+              network:
+                - lan
+          - command: section
+            config: firewall
+            type: rule
+            name: ref_id_rule
+            value:
+              name: ref_id_rule
+              src: ref_current
+              target: ACCEPT
+
+    - name: Capture reference validation for a zone removed by section ID
+      block:
+        - name: Attempt to remove the zone using only its section ID
+          ansible.builtin.include_role:
+            name: router_firewall
+          vars:
+            router_firewall_apply_runtime_changes: false
+            router_firewall_zones:
+              ref_id_zone:
+                state: absent
+      rescue:
+        - name: Record the section ID removal validation failure
+          ansible.builtin.set_fact:
+            router_firewall_section_id_removal_failure: >-
+              {{ ansible_failed_task.name }}
+
+    - name: Read the zone after the rejected section ID removal
+      community.openwrt.uci:
+        command: get
+        key: firewall.ref_id_zone
+      register: router_firewall_section_id_zone
+      changed_when: false
+      failed_when: false
+
+    - name: Verify current zone names protect removals by section ID
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_firewall_section_id_removal_failure | default('')
+            == 'Reject removal of referenced firewall zones'
+          - router_firewall_section_id_zone.result | default('') == 'zone'
+
+    - name: Remove the section ID reference fixtures
+      community.openwrt.uci:
+        autocommit: true
+        operations:
+          - command: absent
+            key: firewall.ref_id_rule
+          - command: absent
+            key: firewall.ref_id_zone
+
     - name: Check for staged changes after reference validation
       community.openwrt.command:
         cmd: uci changes firewall
