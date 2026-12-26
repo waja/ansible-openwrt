@@ -229,16 +229,34 @@
   loop_control:
     label: "{{ item.0.rule_id }}.{{ item.0.option }}"
 
-- name: Check for firewall rules with the desired section ID
-  community.openwrt.uci:
-    command: get
-    key: "firewall.{{ item.key }}"
-  loop: "{{ router_firewall_rules | dict2items }}"
-  loop_control:
-    label: "{{ item.key }}"
-  register: router_firewall_named_rules
+- name: Read UCI section types of declared firewall rules
+  community.openwrt.command:
+    cmd: |
+      for id in {{ router_firewall_rules.keys() | join(' ') }}; do
+        printf '%s=%s\n' "$id" "$(uci -q get "firewall.$id")"
+      done
+    _uses_shell: true
+  register: router_firewall_rule_section_types
+  check_mode: false
   changed_when: false
-  failed_when: false
+  when: router_firewall_rules | length > 0
+
+- name: Match UCI section types to declared firewall rules
+  ansible.builtin.set_fact:
+    router_firewall_named_rules:
+      results: >-
+        {%- set results = [] -%}
+        {%- for item in router_firewall_rules | dict2items -%}
+        {%- set line = router_firewall_rule_section_types.stdout_lines[
+          loop.index0
+        ] -%}
+        {%- set _ = results.append({
+          'item': item,
+          'result': line.split('=', 1)[1]
+        }) -%}
+        {%- endfor -%}
+        {{ results }}
+  changed_when: false
 
 - name: Validate existing named firewall rule sections
   ansible.builtin.assert:
