@@ -1104,6 +1104,30 @@
       register: router_firewall_type_show
       changed_when: false
 
+    # Staged changes only apply to the package name "firewall", so a copy under
+    # another name shows what the configuration file itself contains.
+    - name: Read the type lookup test sections from the configuration file
+      community.openwrt.command:
+        cmd: |
+          set -e
+          cp /etc/config/firewall /tmp/firewall_saved
+          uci -c /tmp -X show firewall_saved
+          rm /tmp/firewall_saved
+        _uses_shell: true
+      register: router_firewall_type_saved
+      changed_when: false
+
+    - name: Check for staged changes after the type lookup tests
+      community.openwrt.command:
+        cmd: uci changes firewall
+      register: router_firewall_type_changes
+      changed_when: false
+
+    - name: Verify the type lookup tests left no staged changes
+      ansible.builtin.assert:
+        that:
+          - router_firewall_type_changes.stdout | length == 0
+
     - name: Verify each zone and rule received its own settings
       ansible.builtin.assert:
         that:
@@ -1116,6 +1140,15 @@
               ~ "='" ~ item.value[item.option] ~ "'"
             )
             in router_firewall_type_show.stdout_lines
+          - >-
+            ('firewall_saved.' ~ item.key ~ '=' ~ item.type)
+            in router_firewall_type_saved.stdout_lines
+          - >-
+            (
+              'firewall_saved.' ~ item.key ~ '.' ~ item.option
+              ~ "='" ~ item.value[item.option] ~ "'"
+            )
+            in router_firewall_type_saved.stdout_lines
       loop: >-
         {{
           (
@@ -1144,6 +1177,45 @@
         that:
           - router_firewall_named_zones.results == []
           - router_firewall_named_rules.results == []
+
+    - name: Capture validation of a zone ID ending in a newline
+      block:
+        - name: Declare a zone ID ending in a newline
+          ansible.builtin.include_role:
+            name: router_firewall
+          vars:
+            router_firewall_apply_runtime_changes: false
+            router_firewall_zones: "{{ {'type_zone_a\n': {'name': 'type_a'}} }}"
+      rescue:
+        - name: Record the zone ID validation failure
+          ansible.builtin.set_fact:
+            router_firewall_zone_newline_failure: >-
+              {{ ansible_failed_task.name }}
+
+    - name: Capture validation of a rule ID ending in a newline
+      block:
+        - name: Declare a rule ID ending in a newline
+          ansible.builtin.include_role:
+            name: router_firewall
+            tasks_from: manage_rules.yml
+          vars:
+            router_firewall_apply_runtime_changes: false
+            router_firewall_rules: "{{ {'type_rule_a\n': {}} }}"
+      rescue:
+        - name: Record the rule ID validation failure
+          ansible.builtin.set_fact:
+            router_firewall_rule_newline_failure: >-
+              {{ ansible_failed_task.name }}
+
+    - name: Verify IDs ending in a newline fail during validation
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_firewall_zone_newline_failure | default('')
+            == 'Validate firewall zone definitions'
+          - >-
+            router_firewall_rule_newline_failure | default('')
+            == 'Validate firewall rule definitions'
 
     - name: Capture section type lookup errors
       block:

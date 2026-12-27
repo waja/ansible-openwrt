@@ -95,7 +95,7 @@
   ansible.builtin.assert:
     that:
       - item.key is string
-      - item.key is match('^[A-Za-z0-9_]+$')
+      - item.key is match('^[A-Za-z0-9_]+\Z')
       - item.value is mapping
       - item.value.state | default('present') in ['present', 'absent']
       - >-
