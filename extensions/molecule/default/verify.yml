@@ -1000,6 +1000,227 @@
           - command: absent
             key: firewall.ref_id_zone
 
+    - name: Create named and generated sections for type lookup tests
+      community.openwrt.command:
+        cmd: |
+          set -e -o pipefail
+          uci set firewall.type_zone_a=zone
+          uci set firewall.type_zone_a.name=type_a
+          uci set firewall.type_rule_a=rule
+          uci set firewall.type_rule_a.name=type_rule_a
+          zone=$(uci add firewall zone)
+          uci set "firewall.$zone.name=type_gen"
+          rule=$(uci add firewall rule)
+          uci set "firewall.$rule.name=type_rule_gen"
+          uci commit firewall
+          uci -X show firewall \
+            | sed -n "s/^firewall\\.\\(cfg[^.]*\\)\\.name='type_.*gen'$/\\1/p"
+        _uses_shell: true
+      register: router_firewall_type_generated_ids
+      changed_when: false
+
+    - name: Define sections for type lookup tests
+      ansible.builtin.set_fact:
+        router_firewall_type_zones: >-
+          {{
+            {
+              'type_zone_b': {'name': 'type_b', 'input': 'DROP'},
+              router_firewall_type_generated_ids.stdout_lines[0]:
+                {'name': 'type_gen', 'input': 'REJECT'},
+              'type_zone_a': {'name': 'type_a', 'input': 'ACCEPT'}
+            }
+          }}
+        router_firewall_type_rules: >-
+          {{
+            {
+              'type_rule_b': {'target': 'DROP'},
+              router_firewall_type_generated_ids.stdout_lines[1]:
+                {'name': 'type_rule_gen', 'target': 'REJECT'},
+              'type_rule_a': {'target': 'ACCEPT'}
+            }
+          }}
+
+    - name: Read firewall configuration before the check mode run
+      community.openwrt.command:
+        cmd: cat /etc/config/firewall
+      register: router_firewall_type_config_before
+      changed_when: false
+
+    - name: Look up section types in check mode
+      ansible.builtin.include_role:
+        name: router_firewall
+        apply:
+          check_mode: true
+      vars:
+        router_firewall_apply_runtime_changes: false
+        router_firewall_zones: "{{ router_firewall_type_zones }}"
+        router_firewall_rules: "{{ router_firewall_type_rules }}"
+
+    - name: Read firewall configuration after the check mode run
+      community.openwrt.command:
+        cmd: cat /etc/config/firewall && uci changes firewall
+        _uses_shell: true
+      register: router_firewall_type_config_after
+      changed_when: false
+
+    - name: Verify check mode looked up types without changing configuration
+      ansible.builtin.assert:
+        that:
+          - router_firewall_zone_section_types.stdout_lines | length == 3
+          - router_firewall_rule_section_types.stdout_lines | length == 3
+          - >-
+            router_firewall_type_config_after.stdout
+            == router_firewall_type_config_before.stdout
+
+    - name: Verify each section type is assigned to its declared ID
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_firewall_named_zones.results
+            | map(attribute='item.key') | list
+            == router_firewall_type_zones.keys() | list
+          - >-
+            router_firewall_named_zones.results | map(attribute='result') | list
+            == ['', 'zone', 'zone']
+          - >-
+            router_firewall_named_rules.results
+            | map(attribute='item.key') | list
+            == router_firewall_type_rules.keys() | list
+          - >-
+            router_firewall_named_rules.results | map(attribute='result') | list
+            == ['', 'rule', 'rule']
+
+    - name: Apply named, missing and generated sections together
+      ansible.builtin.include_role:
+        name: router_firewall
+      vars:
+        router_firewall_apply_runtime_changes: false
+        router_firewall_zones: "{{ router_firewall_type_zones }}"
+        router_firewall_rules: "{{ router_firewall_type_rules }}"
+
+    - name: Read the committed sections of the type lookup tests
+      community.openwrt.command:
+        cmd: uci -X show firewall
+      register: router_firewall_type_show
+      changed_when: false
+
+    - name: Verify each zone and rule received its own settings
+      ansible.builtin.assert:
+        that:
+          - >-
+            ('firewall.' ~ item.key ~ '=' ~ item.type)
+            in router_firewall_type_show.stdout_lines
+          - >-
+            (
+              'firewall.' ~ item.key ~ '.' ~ item.option
+              ~ "='" ~ item.value[item.option] ~ "'"
+            )
+            in router_firewall_type_show.stdout_lines
+      loop: >-
+        {{
+          (
+            router_firewall_type_zones | dict2items
+            | map('combine', {'type': 'zone', 'option': 'input'})
+            | list
+          ) + (
+            router_firewall_type_rules | dict2items
+            | map('combine', {'type': 'rule', 'option': 'target'})
+            | list
+          )
+        }}
+      loop_control:
+        label: "{{ item.key }}"
+
+    - name: Apply the role with empty zone and rule mappings
+      ansible.builtin.include_role:
+        name: router_firewall
+      vars:
+        router_firewall_apply_runtime_changes: false
+        router_firewall_zones: {}
+        router_firewall_rules: {}
+
+    - name: Verify empty mappings produce no section types
+      ansible.builtin.assert:
+        that:
+          - router_firewall_named_zones.results == []
+          - router_firewall_named_rules.results == []
+
+    - name: Capture section type lookup errors
+      block:
+        - name: Make the firewall configuration unreadable for UCI
+          community.openwrt.command:
+            cmd: |
+              cp -p /etc/config/firewall /tmp/firewall.type-test &&
+              echo 'invalid line' >> /etc/config/firewall
+            _uses_shell: true
+          changed_when: false
+
+        - name: Capture a failing zone type lookup
+          block:
+            - name: Look up zone types in an invalid configuration
+              ansible.builtin.include_role:
+                name: router_firewall
+              vars:
+                router_firewall_apply_runtime_changes: false
+                router_firewall_zones: "{{ router_firewall_type_zones }}"
+          rescue:
+            - name: Record the zone type lookup failure
+              ansible.builtin.set_fact:
+                router_firewall_zone_type_failure:
+                  task: "{{ ansible_failed_task.name }}"
+                  stderr: "{{ ansible_failed_result.stderr | default('') }}"
+
+        - name: Capture a failing rule type lookup
+          block:
+            - name: Look up rule types in an invalid configuration
+              ansible.builtin.include_role:
+                name: router_firewall
+                tasks_from: manage_rules.yml
+              vars:
+                router_firewall_apply_runtime_changes: false
+                router_firewall_rules: "{{ router_firewall_type_rules }}"
+          rescue:
+            - name: Record the rule type lookup failure
+              ansible.builtin.set_fact:
+                router_firewall_rule_type_failure:
+                  task: "{{ ansible_failed_task.name }}"
+                  stderr: "{{ ansible_failed_result.stderr | default('') }}"
+      always:
+        - name: Restore the firewall configuration after lookup errors
+          community.openwrt.command:
+            cmd: mv /tmp/firewall.type-test /etc/config/firewall
+          changed_when: false
+
+    - name: Verify UCI errors are not treated as missing sections
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_firewall_zone_type_failure.task | default('')
+            == 'Read UCI section types of declared firewall zones'
+          - "'Parse error' in router_firewall_zone_type_failure.stderr"
+          - >-
+            router_firewall_rule_type_failure.task | default('')
+            == 'Read UCI section types of declared firewall rules'
+          - "'Parse error' in router_firewall_rule_type_failure.stderr"
+
+    # Generated IDs can change after a commit, so delete all sections at once.
+    - name: Remove the type lookup test sections
+      community.openwrt.command:
+        cmd: |
+          set -e
+          for id in {{ router_firewall_type_ids | join(' ') }}; do
+            uci delete "firewall.$id"
+          done
+          uci commit firewall
+        _uses_shell: true
+      vars:
+        router_firewall_type_ids: >-
+          {{
+            router_firewall_type_zones.keys() | list
+            + router_firewall_type_rules.keys() | list
+          }}
+      changed_when: false
+
     - name: Check for staged changes after reference validation
       community.openwrt.command:
         cmd: uci changes firewall

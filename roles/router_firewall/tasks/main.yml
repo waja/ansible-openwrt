@@ -273,7 +273,15 @@
   community.openwrt.command:
     cmd: |
       for id in {{ router_firewall_zones.keys() | join(' ') }}; do
-        printf '%s=%s\n' "$id" "$(uci -q get "firewall.$id")"
+        if ! type=$(uci get "firewall.$id" 2>&1); then
+          # Only a missing section counts as an empty type.
+          if [ "$type" != 'uci: Entry not found' ]; then
+            echo "Cannot read firewall.$id: $type" >&2
+            exit 1
+          fi
+          type=''
+        fi
+        printf '%s=%s\n' "$id" "$type"
       done
     _uses_shell: true
   register: router_firewall_zone_section_types
@@ -285,14 +293,15 @@
   ansible.builtin.set_fact:
     router_firewall_named_zones:
       results: >-
+        {%- set types = dict(
+          router_firewall_zone_section_types.stdout_lines | default([])
+          | map('split', '=', 1)
+        ) -%}
         {%- set results = [] -%}
         {%- for item in router_firewall_zones | dict2items -%}
-        {%- set line = router_firewall_zone_section_types.stdout_lines[
-          loop.index0
-        ] -%}
         {%- set _ = results.append({
           'item': item,
-          'result': line.split('=', 1)[1]
+          'result': types[item.key]
         }) -%}
         {%- endfor -%}
         {{ results }}
