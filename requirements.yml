@@ -11,6 +11,10 @@ roles:
     version: "8.0.1"
 
 collections:
+  # Molecule's Docker driver installs this from Galaxy if it is missing
+  - name: https://github.com/ansible-collections/ansible.posix.git
+    type: git
+    version: "2.2.2"
   - name: https://github.com/ansible-collections/ansible.utils.git
     type: git
     version: "v6.1.1"
