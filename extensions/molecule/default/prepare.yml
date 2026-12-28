@@ -13,6 +13,28 @@
       delay: 2
       changed_when: false
 
+    # Without NET_ADMIN, netifd before upstream commit 6c0a837f can block
+    # forever while clearing addresses and routes at boot. Every ubus call to
+    # it then runs into its timeout, 30 seconds for each "fw4 print". Without
+    # the hung process fw4 generates the same ruleset immediately. A netifd
+    # that answers is left alone.
+    - name: Stop netifd if it hangs in the unprivileged container
+      ansible.builtin.raw: |
+        ubus -t 30 wait_for network.interface || exit 1
+        ubus -t 5 call network.interface dump >/dev/null 2>&1 && exit 0
+        ubus call service delete '{"name": "network"}' || exit 1
+        for _ in $(seq 1 15); do
+          ubus list network.interface >/dev/null 2>&1 || {
+            echo "Stopped hung netifd"
+            exit 0
+          }
+          sleep 1
+        done
+        echo "Hung netifd is still registered on ubus"
+        exit 1
+      register: netifd_check
+      changed_when: "'Stopped hung netifd' in netifd_check.stdout"
+
     - name: Create an anonymous factory-style firewall zone for adoption
       community.openwrt.uci:
         autocommit: true
