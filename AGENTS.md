@@ -418,6 +418,12 @@ Always select dynamically via the fact set by
   - `openwrt_remote_tmp: /tmp`
 - `prepare.yml` waits via `ansible.builtin.raw` for
   `/var/run/ubus/ubus.sock` and `ubus list`
+- The `default` scenario's `prepare.yml` also stops netifd if it does not
+  answer on ubus. Without `NET_ADMIN`, netifd before upstream commit
+  `6c0a837f` can hang at boot, and each `fw4 print` then waits 30 seconds.
+  Remove the task once all tested releases contain that fix. Do not add
+  `NET_ADMIN` instead: netifd then takes over `eth0` and breaks package
+  downloads.
 - `community.openwrt.init` must run before all other roles in
   `converge.yml`
 - Each scenario defines one platform using Molecule environment
