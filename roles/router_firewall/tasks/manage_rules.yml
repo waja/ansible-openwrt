@@ -10,7 +10,7 @@
   ansible.builtin.assert:
     that:
       - item.key is string
-      - item.key is match('^[A-Za-z0-9_]+$')
+      - item.key is match('^[A-Za-z0-9_]+\Z')
       - item.value is mapping
       - item.value.state | default('present') in ['present', 'absent']
       - >-
@@ -229,16 +229,43 @@
   loop_control:
     label: "{{ item.0.rule_id }}.{{ item.0.option }}"
 
-- name: Check for firewall rules with the desired section ID
-  community.openwrt.uci:
-    command: get
-    key: "firewall.{{ item.key }}"
-  loop: "{{ router_firewall_rules | dict2items }}"
-  loop_control:
-    label: "{{ item.key }}"
-  register: router_firewall_named_rules
+- name: Read UCI section types of declared firewall rules
+  community.openwrt.command:
+    cmd: |
+      for id in {{ router_firewall_rules.keys() | join(' ') }}; do
+        if ! type=$(uci get "firewall.$id" 2>&1); then
+          # Only a missing section counts as an empty type.
+          if [ "$type" != 'uci: Entry not found' ]; then
+            echo "Cannot read firewall.$id: $type" >&2
+            exit 1
+          fi
+          type=''
+        fi
+        printf '%s=%s\n' "$id" "$type"
+      done
+    _uses_shell: true
+  register: router_firewall_rule_section_types
+  check_mode: false
   changed_when: false
-  failed_when: false
+  when: router_firewall_rules | length > 0
+
+- name: Match UCI section types to declared firewall rules
+  ansible.builtin.set_fact:
+    router_firewall_named_rules:
+      results: >-
+        {%- set types = dict(
+          router_firewall_rule_section_types.stdout_lines | default([])
+          | map('split', '=', 1)
+        ) -%}
+        {%- set results = [] -%}
+        {%- for item in router_firewall_rules | dict2items -%}
+        {%- set _ = results.append({
+          'item': item,
+          'result': types[item.key]
+        }) -%}
+        {%- endfor -%}
+        {{ results }}
+  changed_when: false
 
 - name: Validate existing named firewall rule sections
   ansible.builtin.assert:
