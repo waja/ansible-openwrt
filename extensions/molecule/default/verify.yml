@@ -4,6 +4,16 @@
   hosts: all
   gather_facts: false
   tasks:
+    # Covers the netifd workaround in prepare.yml after both converge passes.
+    - name: Verify netifd answers on ubus or is not running
+      ansible.builtin.raw: |
+        pidof netifd >/dev/null || exit 0
+        ubus -t 5 call network.interface dump >/dev/null || {
+          echo "netifd is running but does not answer on ubus"
+          exit 1
+        }
+      changed_when: false
+
     - name: Update one managed firewall zone option
       ansible.builtin.include_role:
         name: router_firewall

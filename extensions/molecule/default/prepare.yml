@@ -22,15 +22,17 @@
       ansible.builtin.raw: |
         ubus -t 30 wait_for network.interface || exit 1
         ubus -t 5 call network.interface dump >/dev/null 2>&1 && exit 0
+        # procd sends SIGTERM, then SIGKILL after 5 seconds, and does not
+        # respawn a deleted service. The call returns before netifd is gone.
         ubus call service delete '{"name": "network"}' || exit 1
         for _ in $(seq 1 15); do
-          ubus list network.interface >/dev/null 2>&1 || {
+          pidof netifd >/dev/null || {
             echo "Stopped hung netifd"
             exit 0
           }
           sleep 1
         done
-        echo "Hung netifd is still registered on ubus"
+        echo "Hung netifd is still running"
         exit 1
       register: netifd_check
       changed_when: "'Stopped hung netifd' in netifd_check.stdout"
