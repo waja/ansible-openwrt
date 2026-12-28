@@ -1,13 +1,31 @@
 # requirements.yml
+#
+# Everything comes from GitHub instead of Ansible Galaxy, which has been
+# unavailable since 2026-12-26. Dependencies of these collections must be
+# listed here too, because ansible-galaxy would look them up on Galaxy.
 ---
 roles:
   - name: geerlingguy.docker
+    src: https://github.com/geerlingguy/ansible-role-docker.git
+    scm: git
     version: "8.0.1"
 
 collections:
-  - name: ansible.utils
-    version: "6.1.1"
-  - name: community.openwrt
+  # Molecule's Docker driver installs this from Galaxy if it is missing
+  - name: https://github.com/ansible-collections/ansible.posix.git
+    type: git
+    version: "2.2.2"
+  - name: https://github.com/ansible-collections/ansible.utils.git
+    type: git
+    version: "v6.1.1"
+  - name: https://github.com/ansible-collections/community.openwrt.git
+    type: git
     version: "1.13.0"
-  - name: community.docker
+  - name: https://github.com/ansible-collections/community.docker.git
+    type: git
     version: "5.4.2"
+  # Dependency of community.docker
+  # yamllint disable-line rule:line-length
+  - name: https://github.com/ansible-collections/community.library_inventory_filtering.git
+    type: git
+    version: "1.1.5"
