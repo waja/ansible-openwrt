@@ -308,107 +308,70 @@
         router_firewall_multi_forwarding_b_id ~ '=forwarding'
         in router_firewall_multiple_forwarding_adoption.result
 
-- name: Capture duplicate forwarding identity validation
-  block:
-    - name: Seed duplicate anonymous forwardings
-      community.openwrt.uci:
-        autocommit: true
-        operations:
-          - command: add
-            config: firewall
-            type: forwarding
-          - command: set
-            key: firewall.@forwarding[-1].src
-            value: guest_test
-          - command: set
-            key: firewall.@forwarding[-1].dest
-            value: new_guest
-          - command: set
-            key: firewall.@forwarding[-1].family
-            value: ipv4
-          - command: add
-            config: firewall
-            type: forwarding
-          - command: set
-            key: firewall.@forwarding[-1].src
-            value: guest_test
-          - command: set
-            key: firewall.@forwarding[-1].dest
-            value: new_guest
-          - command: set
-            key: firewall.@forwarding[-1].family
-            value: ipv4
-
-    - name: Attempt to manage duplicate forwarding identities
-      ansible.builtin.include_role:
-        name: router_firewall
-      vars:
-        router_firewall_apply_runtime_changes: false
-        router_firewall_forwardings:
-          - src: guest_test
-            dest: new_guest
-            family: ipv4
-  rescue:
-    - name: Record duplicate forwarding validation failure
-      ansible.builtin.set_fact:
-        router_firewall_duplicate_forwarding_failure: >-
-          {{ ansible_failed_task.name }}
+- name: Seed duplicate anonymous forwardings
+  community.openwrt.uci:
+    autocommit: true
+    operations:
+      - command: add
+        config: firewall
+        type: forwarding
+      - command: set
+        key: firewall.@forwarding[-1].src
+        value: guest_test
+      - command: set
+        key: firewall.@forwarding[-1].dest
+        value: new_guest
+      - command: set
+        key: firewall.@forwarding[-1].family
+        value: ipv4
+      - command: add
+        config: firewall
+        type: forwarding
+      - command: set
+        key: firewall.@forwarding[-1].src
+        value: guest_test
+      - command: set
+        key: firewall.@forwarding[-1].dest
+        value: new_guest
+      - command: set
+        key: firewall.@forwarding[-1].family
+        value: ipv4
 
 - name: Verify duplicate forwarding identities are rejected
-  ansible.builtin.assert:
-    that:
-      - >-
-        router_firewall_duplicate_forwarding_failure
-        == 'Reject ambiguous firewall forwarding identities'
-
-- name: Capture invalid forwarding zone validation
-  block:
-    - name: Attempt forwarding to an unknown zone
-      ansible.builtin.include_role:
-        name: router_firewall
-      vars:
-        router_firewall_apply_runtime_changes: false
-        router_firewall_forwardings:
-          - src: molecule_missing_zone
-            dest: wan
-  rescue:
-    - name: Record invalid forwarding zone validation failure
-      ansible.builtin.set_fact:
-        router_firewall_invalid_forwarding_zone_failure: >-
-          {{ ansible_failed_task.name }}
+  ansible.builtin.include_tasks: verify_role_rejected.yml
+  vars:
+    rejected_role: router_firewall
+    rejected_task: Reject ambiguous firewall forwarding identities
+    router_firewall_apply_runtime_changes: false
+    router_firewall_forwardings:
+      - src: guest_test
+        dest: new_guest
+        family: ipv4
 
 - name: Verify invalid forwarding zones are rejected
-  ansible.builtin.assert:
-    that:
-      - >-
-        router_firewall_invalid_forwarding_zone_failure
-        == 'Reject unknown or removed forwarding zone references'
-
-- name: Capture forwarding reference to a zone declared absent
-  block:
-    - name: Attempt forwarding to a zone declared absent in the same run
-      ansible.builtin.include_role:
-        name: router_firewall
-      vars:
-        router_firewall_apply_runtime_changes: false
-        router_firewall_zones:
-          fwd_gone:
-            state: absent
-        router_firewall_forwardings:
-          - src: fwd_gone
-            dest: wan
-  rescue:
-    - name: Record removed forwarding zone validation failure
-      ansible.builtin.set_fact:
-        router_firewall_removed_zone_failure: >-
-          {{ ansible_failed_task.name }}
+  ansible.builtin.include_tasks: verify_role_rejected.yml
+  vars:
+    rejected_role: router_firewall
+    rejected_task: Reject unknown or removed forwarding zone references
+    rejected_message: references an unknown zone
+    router_firewall_apply_runtime_changes: false
+    router_firewall_forwardings:
+      - src: molecule_missing_zone
+        dest: wan
 
 - name: Verify forwardings cannot reference zones declared absent
-  ansible.builtin.assert:
-    that:
-      - >-
-        router_firewall_removed_zone_failure
-        == 'Reject unknown or removed forwarding zone references'
+  ansible.builtin.include_tasks: verify_role_rejected.yml
+  vars:
+    rejected_role: router_firewall
+    rejected_task: Reject unknown or removed forwarding zone references
+    rejected_message: references an unknown zone
+    router_firewall_apply_runtime_changes: false
+    router_firewall_zones:
+      fwd_gone:
+        state: absent
+    router_firewall_forwardings:
+      - src: fwd_gone
+        dest: wan
 
 - name: Create a custom-named zone that will be removed
   ansible.builtin.include_role:
@@ -420,31 +383,19 @@
         name: gone_custom
         input: REJECT
 
-- name: Reject forwarding references to a custom-named zone being removed
-  block:
-    - name: Remove a custom-named zone and reference its current name
-      ansible.builtin.include_role:
-        name: router_firewall
-      vars:
-        router_firewall_apply_runtime_changes: false
-        router_firewall_zones:
-          gone_zone:
-            state: absent
-        router_firewall_forwardings:
-          - src: gone_custom
-            dest: wan
-  rescue:
-    - name: Record removed custom-named zone rejection
-      ansible.builtin.set_fact:
-        router_firewall_removed_custom_zone_failure: >-
-          {{ ansible_failed_task.name }}
-
 - name: Verify forwardings cannot reference a custom-named zone being removed
-  ansible.builtin.assert:
-    that:
-      - >-
-        router_firewall_removed_custom_zone_failure
-        == 'Reject unknown or removed forwarding zone references'
+  ansible.builtin.include_tasks: verify_role_rejected.yml
+  vars:
+    rejected_role: router_firewall
+    rejected_task: Reject unknown or removed forwarding zone references
+    rejected_message: references an unknown zone
+    router_firewall_apply_runtime_changes: false
+    router_firewall_zones:
+      gone_zone:
+        state: absent
+    router_firewall_forwardings:
+      - src: gone_custom
+        dest: wan
 
 - name: Create a zone that will be renamed
   ansible.builtin.include_role:
@@ -456,32 +407,20 @@
         name: old_guest
         input: REJECT
 
-- name: Reject forwarding references to a zone's old name after rename
-  block:
-    - name: Rename a zone and reference its old name in a forwarding
-      ansible.builtin.include_role:
-        name: router_firewall
-      vars:
-        router_firewall_apply_runtime_changes: false
-        router_firewall_zones:
-          molecule_renamed_zone:
-            name: new_rename
-            input: REJECT
-        router_firewall_forwardings:
-          - src: old_guest
-            dest: wan
-  rescue:
-    - name: Record stale renamed-zone reference rejection
-      ansible.builtin.set_fact:
-        router_firewall_renamed_zone_failure: >-
-          {{ ansible_failed_task.name }}
-
 - name: Verify forwarding cannot reference a zone's previous name
-  ansible.builtin.assert:
-    that:
-      - >-
-        router_firewall_renamed_zone_failure
-        == 'Reject unknown or removed forwarding zone references'
+  ansible.builtin.include_tasks: verify_role_rejected.yml
+  vars:
+    rejected_role: router_firewall
+    rejected_task: Reject unknown or removed forwarding zone references
+    rejected_message: references an unknown zone
+    router_firewall_apply_runtime_changes: false
+    router_firewall_zones:
+      molecule_renamed_zone:
+        name: new_rename
+        input: REJECT
+    router_firewall_forwardings:
+      - src: old_guest
+        dest: wan
 
 - name: Remove the ipv4 forwarding without touching the any-family entry
   ansible.builtin.include_role:

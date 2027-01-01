@@ -61,68 +61,30 @@
     that:
       - router_firewall_null_default.result | default('') == ''
 
-- name: Capture invalid SYN flood rate validation
-  block:
-    - name: Attempt to configure an unsupported SYN flood rate unit
-      ansible.builtin.include_role:
-        name: router_firewall
-      vars:
-        router_firewall_default_synflood_rate: 10/perweek
-        router_firewall_apply_runtime_changes: false
-  rescue:
-    - name: Record invalid global default validation failure
-      ansible.builtin.set_fact:
-        router_firewall_invalid_default_failure: >-
-          {{ ansible_failed_task.name }}
-
 - name: Verify invalid global default values are rejected
-  ansible.builtin.assert:
-    that:
-      - >-
-        router_firewall_invalid_default_failure
-        == 'Validate explicitly supplied firewall default values'
-
-- name: Capture unsupported parser-only firewall default validation
-  block:
-    - name: Attempt to set an fw4 parser-only TCP option
-      ansible.builtin.include_role:
-        name: router_firewall
-      vars:
-        router_firewall_default_tcp_ecn: 1
-        router_firewall_apply_runtime_changes: false
-  rescue:
-    - name: Record unsupported global option validation failure
-      ansible.builtin.set_fact:
-        router_firewall_unsupported_default_failure: >-
-          {{ ansible_failed_task.name }}
+  ansible.builtin.include_tasks: verify_role_rejected.yml
+  vars:
+    rejected_role: router_firewall
+    rejected_task: Validate explicitly supplied firewall default values
+    rejected_message: Invalid value for router_firewall_default_synflood_rate
+    router_firewall_default_synflood_rate: 10/perweek
+    router_firewall_apply_runtime_changes: false
 
 - name: Verify unsupported global default options are rejected
-  ansible.builtin.assert:
-    that:
-      - >-
-        router_firewall_unsupported_default_failure
-        == 'Reject unsupported firewall default variables'
-
-- name: Capture legacy firewall policy variable rejection
-  block:
-    - name: Attempt to use a renamed legacy firewall policy variable
-      ansible.builtin.include_role:
-        name: router_firewall
-      vars:
-        router_firewall_input: ACCEPT
-        router_firewall_apply_runtime_changes: false
-  rescue:
-    - name: Record legacy policy variable rejection
-      ansible.builtin.set_fact:
-        router_firewall_legacy_default_failure: >-
-          {{ ansible_failed_task.name }}
+  ansible.builtin.include_tasks: verify_role_rejected.yml
+  vars:
+    rejected_role: router_firewall
+    rejected_task: Reject unsupported firewall default variables
+    router_firewall_default_tcp_ecn: 1
+    router_firewall_apply_runtime_changes: false
 
 - name: Verify legacy firewall policy variables are rejected
-  ansible.builtin.assert:
-    that:
-      - >-
-        router_firewall_legacy_default_failure
-        == 'Reject legacy firewall policy variables'
+  ansible.builtin.include_tasks: verify_role_rejected.yml
+  vars:
+    rejected_role: router_firewall
+    rejected_task: Reject legacy firewall policy variables
+    router_firewall_input: ACCEPT
+    router_firewall_apply_runtime_changes: false
 
 - name: Apply a stable global firewall defaults configuration
   ansible.builtin.include_role:

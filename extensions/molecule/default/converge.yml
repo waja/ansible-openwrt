@@ -19,25 +19,13 @@
         that:
           - router_storage_detection.state in ['unsupported', 'unknown']
 
-    - name: Capture rejected expansion for unsupported container storage
-      block:
-        - name: Attempt to expand unsupported container storage
-          ansible.builtin.include_role:
-            name: router_storage
-          vars:
-            router_storage_expand_root: true
-      rescue:
-        - name: Record unsupported expansion rejection
-          ansible.builtin.set_fact:
-            router_storage_unsupported_failure: >-
-              {{ ansible_failed_task.name }}
-
     - name: Verify unsupported storage is rejected before changes
-      ansible.builtin.assert:
-        that:
-          - >-
-            router_storage_unsupported_failure
-            == 'Reject unsupported layouts when root expansion is requested'
+      ansible.builtin.include_tasks: tasks/verify_role_rejected.yml
+      vars:
+        rejected_role: router_storage
+        rejected_task: >-
+          Reject unsupported layouts when root expansion is requested
+        router_storage_expand_root: true
 
     - name: Apply router system role
       ansible.builtin.include_role:
@@ -414,70 +402,37 @@
               )
 
     - name: Verify the role rejects non-HTTPS archive endpoints
-      block:
-        - name: Build a source URL using an insecure endpoint
-          ansible.builtin.include_role:
-            name: router_librenms
-            tasks_from: build_source_url.yml
-          vars:
-            router_librenms_source_ref: master
-            router_librenms_source_archive_base_url: >-
-              http://mirror.example/librenms-agent/archive
-
-        - name: Fail when an insecure archive endpoint was accepted
-          ansible.builtin.fail:
-            msg: The role accepted a non-HTTPS archive endpoint.
-      rescue:
-        - name: Confirm the insecure endpoint was rejected
-          ansible.builtin.assert:
-            that:
-              - >-
-                ansible_failed_result.msg
-                is search('must be an HTTPS archive endpoint')
+      ansible.builtin.include_tasks: tasks/verify_role_rejected.yml
+      vars:
+        rejected_role: router_librenms
+        rejected_tasks_from: build_source_url.yml
+        rejected_task: Validate LibreNMS source archive base URL
+        rejected_message: must be an HTTPS archive endpoint
+        router_librenms_source_ref: master
+        router_librenms_source_archive_base_url: >-
+          http://mirror.example/librenms-agent/archive
 
     - name: Verify the role rejects archive endpoints with query strings
-      block:
-        - name: Build a source URL with a query string
-          ansible.builtin.include_role:
-            name: router_librenms
-            tasks_from: build_source_url.yml
-          vars:
-            router_librenms_source_ref: master
-            router_librenms_source_archive_base_url: >-
-              https://mirror.example/librenms-agent/archive?download=1
-
-        - name: Fail when a query string was accepted
-          ansible.builtin.fail:
-            msg: The role accepted an archive endpoint with a query string.
-      rescue:
-        - name: Confirm the query string was rejected
-          ansible.builtin.assert:
-            that:
-              - >-
-                ansible_failed_result.msg
-                is search('without query parameters or fragments')
+      ansible.builtin.include_tasks: tasks/verify_role_rejected.yml
+      vars:
+        rejected_role: router_librenms
+        rejected_tasks_from: build_source_url.yml
+        rejected_task: Validate LibreNMS source archive base URL
+        rejected_message: without query parameters or fragments
+        router_librenms_source_ref: master
+        router_librenms_source_archive_base_url: >-
+          https://mirror.example/librenms-agent/archive?download=1
 
     - name: Verify the role rejects archive endpoints with fragments
-      block:
-        - name: Build a source URL with a fragment
-          ansible.builtin.include_role:
-            name: router_librenms
-            tasks_from: build_source_url.yml
-          vars:
-            router_librenms_source_ref: master
-            router_librenms_source_archive_base_url: >-
-              https://mirror.example/librenms-agent/archive#snapshot
-
-        - name: Fail when a fragment was accepted
-          ansible.builtin.fail:
-            msg: The role accepted an archive endpoint with a fragment.
-      rescue:
-        - name: Confirm the fragment was rejected
-          ansible.builtin.assert:
-            that:
-              - >-
-                ansible_failed_result.msg
-                is search('without query parameters or fragments')
+      ansible.builtin.include_tasks: tasks/verify_role_rejected.yml
+      vars:
+        rejected_role: router_librenms
+        rejected_tasks_from: build_source_url.yml
+        rejected_task: Validate LibreNMS source archive base URL
+        rejected_message: without query parameters or fragments
+        router_librenms_source_ref: master
+        router_librenms_source_archive_base_url: >-
+          https://mirror.example/librenms-agent/archive#snapshot
 
     - name: Apply LibreNMS integration role with a fully qualified source ref
       tags:
@@ -879,23 +834,14 @@
             dest: /tmp/ansible-molecule-tailscale-mode
             mode: '0600'
 
-        - name: Verify failed enrollment still removes the auth key
-          block:
-            - name: Run enrollment that is expected to fail
-              ansible.builtin.include_role:
-                name: router_tailscale
-              vars:
-                router_tailscale_cli: /tmp/ansible-molecule-bin/tailscale
-                router_tailscale_auth_key: molecule-test-auth-key
-          rescue:
-            - name: Record the expected enrollment failure
-              ansible.builtin.set_fact:
-                router_tailscale_mock_failure_seen: true
-
-        - name: Assert failed enrollment was handled
-          ansible.builtin.assert:
-            that:
-              - router_tailscale_mock_failure_seen | default(false) | bool
+        - name: Verify failed enrollment stops the role
+          ansible.builtin.include_tasks: tasks/verify_role_rejected.yml
+          vars:
+            rejected_role: router_tailscale
+            rejected_task: >-
+              Authenticate Tailscale using the protected auth key file
+            router_tailscale_cli: /tmp/ansible-molecule-bin/tailscale
+            router_tailscale_auth_key: molecule-test-auth-key
 
         - name: Assert failed enrollment increments the mock and removes the key
           ansible.builtin.raw: |
@@ -916,24 +862,13 @@
             mode: '0600'
 
         - name: Verify enrollment reports pending device approval
-          block:
-            - name: Run enrollment that requires administrator approval
-              ansible.builtin.include_role:
-                name: router_tailscale
-              vars:
-                router_tailscale_cli: /tmp/ansible-molecule-bin/tailscale
-                router_tailscale_auth_key: molecule-test-auth-key
-          rescue:
-            - name: Record the expected pending-approval failure
-              ansible.builtin.set_fact:
-                router_tailscale_mock_pending_seen: >-
-                  {{ 'waiting for tailnet administrator approval'
-                     in ansible_failed_result.msg }}
-
-        - name: Assert pending approval is reported
-          ansible.builtin.assert:
-            that:
-              - router_tailscale_mock_pending_seen | default(false) | bool
+          ansible.builtin.include_tasks: tasks/verify_role_rejected.yml
+          vars:
+            rejected_role: router_tailscale
+            rejected_task: Reject enrollment awaiting device approval
+            rejected_message: waiting for tailnet administrator approval
+            router_tailscale_cli: /tmp/ansible-molecule-bin/tailscale
+            router_tailscale_auth_key: molecule-test-auth-key
 
         - name: Verify pending enrollment count and key cleanup
           ansible.builtin.raw: |
@@ -948,24 +883,14 @@
             mode: '0600'
 
         - name: Verify an already-pending device is not enrolled again
-          block:
-            - name: Run role for a device awaiting administrator approval
-              ansible.builtin.include_role:
-                name: router_tailscale
-              vars:
-                router_tailscale_cli: /tmp/ansible-molecule-bin/tailscale
-                router_tailscale_auth_key: molecule-test-auth-key
-          rescue:
-            - name: Record the existing pending-approval state
-              ansible.builtin.set_fact:
-                router_tailscale_existing_pending_seen: >-
-                  {{ 'waiting for tailnet administrator approval'
-                     in ansible_failed_result.msg }}
-
-        - name: Verify existing pending approval was reported
-          ansible.builtin.assert:
-            that:
-              - router_tailscale_existing_pending_seen | default(false)
+          ansible.builtin.include_tasks: tasks/verify_role_rejected.yml
+          vars:
+            rejected_role: router_tailscale
+            rejected_task: >-
+              Reject pending Tailscale device approval before changes
+            rejected_message: waiting for tailnet administrator approval
+            router_tailscale_cli: /tmp/ansible-molecule-bin/tailscale
+            router_tailscale_auth_key: molecule-test-auth-key
 
         - name: Verify pending approval did not submit a key
           ansible.builtin.raw: |
@@ -979,24 +904,15 @@
             mode: '0600'
 
         - name: Reject invalid Tailscale status JSON
-          block:
-            - name: Run role with invalid status JSON
-              ansible.builtin.include_role:
-                name: router_tailscale
-              vars:
-                router_tailscale_cli: /tmp/ansible-molecule-bin/tailscale
-                router_tailscale_auth_key: molecule-test-auth-key
-                router_tailscale_status_retries: 1
-                router_tailscale_status_delay: 0
-          rescue:
-            - name: Record invalid JSON rejection
-              ansible.builtin.set_fact:
-                router_tailscale_invalid_json_seen: >-
-                  {{ 'returned invalid JSON' in ansible_failed_result.msg }}
-        - name: Assert invalid status JSON was rejected
-          ansible.builtin.assert:
-            that:
-              - router_tailscale_invalid_json_seen | default(false) | bool
+          ansible.builtin.include_tasks: tasks/verify_role_rejected.yml
+          vars:
+            rejected_role: router_tailscale
+            rejected_task: Reject invalid Tailscale status JSON
+            rejected_message: returned invalid JSON
+            router_tailscale_cli: /tmp/ansible-molecule-bin/tailscale
+            router_tailscale_auth_key: molecule-test-auth-key
+            router_tailscale_status_retries: 1
+            router_tailscale_status_delay: 0
 
         - name: Select status output without BackendState
           community.openwrt.copy:
@@ -1005,27 +921,15 @@
             mode: '0600'
 
         - name: Reject a status response without BackendState
-          block:
-            - name: Run role with a missing BackendState field
-              ansible.builtin.include_role:
-                name: router_tailscale
-              vars:
-                router_tailscale_cli: /tmp/ansible-molecule-bin/tailscale
-                router_tailscale_auth_key: molecule-test-auth-key
-                router_tailscale_status_retries: 1
-                router_tailscale_status_delay: 0
-          rescue:
-            - name: Record missing BackendState rejection
-              ansible.builtin.set_fact:
-                router_tailscale_missing_state_seen: >-
-                  {{
-                    'did not contain a string BackendState'
-                    in ansible_failed_result.msg
-                  }}
-        - name: Assert missing BackendState was rejected
-          ansible.builtin.assert:
-            that:
-              - router_tailscale_missing_state_seen | default(false) | bool
+          ansible.builtin.include_tasks: tasks/verify_role_rejected.yml
+          vars:
+            rejected_role: router_tailscale
+            rejected_task: Validate the Tailscale status response structure
+            rejected_message: did not contain a string BackendState
+            router_tailscale_cli: /tmp/ansible-molecule-bin/tailscale
+            router_tailscale_auth_key: molecule-test-auth-key
+            router_tailscale_status_retries: 1
+            router_tailscale_status_delay: 0
 
         - name: Select an unknown backend state
           community.openwrt.copy:
@@ -1034,24 +938,15 @@
             mode: '0600'
 
         - name: Reject an unknown Tailscale backend state
-          block:
-            - name: Run role with an unknown BackendState
-              ansible.builtin.include_role:
-                name: router_tailscale
-              vars:
-                router_tailscale_cli: /tmp/ansible-molecule-bin/tailscale
-                router_tailscale_auth_key: molecule-test-auth-key
-                router_tailscale_status_retries: 1
-                router_tailscale_status_delay: 0
-          rescue:
-            - name: Record unknown backend state rejection
-              ansible.builtin.set_fact:
-                router_tailscale_unknown_state_seen: >-
-                  {{ 'unsupported backend state' in ansible_failed_result.msg }}
-        - name: Assert unknown backend state was rejected
-          ansible.builtin.assert:
-            that:
-              - router_tailscale_unknown_state_seen | default(false) | bool
+          ansible.builtin.include_tasks: tasks/verify_role_rejected.yml
+          vars:
+            rejected_role: router_tailscale
+            rejected_task: Reject unsupported Tailscale backend states
+            rejected_message: unsupported backend state
+            router_tailscale_cli: /tmp/ansible-molecule-bin/tailscale
+            router_tailscale_auth_key: molecule-test-auth-key
+            router_tailscale_status_retries: 1
+            router_tailscale_status_delay: 0
 
         - name: Select an unavailable daemon status response
           community.openwrt.copy:
@@ -1060,27 +955,16 @@
             mode: '0600'
 
         - name: Reject an unavailable Tailscale daemon
-          block:
-            - name: Run role while the mocked daemon is unavailable
-              ansible.builtin.include_role:
-                name: router_tailscale
-              vars:
-                router_tailscale_cli: /tmp/ansible-molecule-bin/tailscale
-                router_tailscale_auth_key: molecule-test-auth-key
-                router_tailscale_status_retries: 1
-                router_tailscale_status_delay: 0
-          rescue:
-            - name: Record unavailable daemon rejection
-              ansible.builtin.set_fact:
-                router_tailscale_unavailable_seen: >-
-                  {{
-                    'Tailscale status is unavailable'
-                    in ansible_failed_result.msg
-                  }}
-        - name: Assert unavailable daemon was rejected
-          ansible.builtin.assert:
-            that:
-              - router_tailscale_unavailable_seen | default(false) | bool
+          ansible.builtin.include_tasks: tasks/verify_role_rejected.yml
+          vars:
+            rejected_role: router_tailscale
+            rejected_task: >-
+              Require the Tailscale daemon status command to succeed
+            rejected_message: Tailscale status is unavailable
+            router_tailscale_cli: /tmp/ansible-molecule-bin/tailscale
+            router_tailscale_auth_key: molecule-test-auth-key
+            router_tailscale_status_retries: 1
+            router_tailscale_status_delay: 0
 
       always:
         - name: Remove mocked Tailscale test files
@@ -1389,27 +1273,14 @@
               - router_owut_status == 'unknown'
 
 
-        - name: Capture a missing OWUT executable prerequisite
-          block:
-            - name: Run OWUT with a missing executable
-              ansible.builtin.include_role:
-                name: router_owut
-              vars:
-                router_owut_enabled: true
-                router_owut_binary: /tmp/owut-does-not-exist
-          rescue:
-            - name: Record the missing OWUT executable rejection
-              ansible.builtin.set_fact:
-                router_owut_missing_binary_seen: >-
-                  {{
-                    'Install the OpenWrt owut package separately'
-                    in ansible_failed_result.msg
-                  }}
-
-        - name: Assert missing OWUT is reported as a prerequisite error
-          ansible.builtin.assert:
-            that:
-              - router_owut_missing_binary_seen | default(false) | bool
+        - name: Verify missing OWUT is reported as a prerequisite error
+          ansible.builtin.include_tasks: tasks/verify_role_rejected.yml
+          vars:
+            rejected_role: router_owut
+            rejected_task: Require the OWUT executable
+            rejected_message: Install the OpenWrt owut package separately
+            router_owut_enabled: true
+            router_owut_binary: /tmp/owut-does-not-exist
 
         - name: Reject an unsupported OpenWrt release in the OWUT role
           block:
@@ -1427,31 +1298,20 @@
                 dest: /etc/openwrt_release
                 mode: '0644'
 
-            - name: Run OWUT against the unsupported release fixture
-              ansible.builtin.include_role:
-                name: router_owut
+            - name: Verify the unsupported release fixture is rejected
+              ansible.builtin.include_tasks: tasks/verify_role_rejected.yml
               vars:
+                rejected_role: router_owut
+                rejected_task: Require OpenWrt 25.12 or newer
+                rejected_message: requires OpenWrt 25.12 or newer
                 router_owut_enabled: true
                 router_owut_binary: /tmp/ansible-molecule-owut
-          rescue:
-            - name: Record unsupported release rejection
-              ansible.builtin.set_fact:
-                router_owut_unsupported_seen: >-
-                  {{
-                    'requires OpenWrt 25.12 or newer'
-                    in ansible_failed_result.msg
-                  }}
           always:
             - name: Restore the original OpenWrt release file
               community.openwrt.copy:
                 content: "{{ router_owut_release_backup.content | b64decode }}"
                 dest: /etc/openwrt_release
                 mode: '0644'
-
-        - name: Assert unsupported OpenWrt releases are rejected clearly
-          ansible.builtin.assert:
-            that:
-              - router_owut_unsupported_seen | default(false) | bool
 
         - name: Verify OWUT checks never stage UCI changes
           community.openwrt.command:

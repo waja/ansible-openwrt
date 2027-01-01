@@ -1,0 +1,50 @@
+# extensions/molecule/default/tasks/verify_role_rejected.yml
+#
+# Runs a role that must fail and checks where it failed. Pass the role
+# input as normal variables, together with:
+#   rejected_role: role to run
+#   rejected_tasks_from: optional tasks file of the role
+#   rejected_task: name of the task that must fail
+#   rejected_message: optional text that its error output must contain
+---
+- name: Expect a role to fail
+  block:
+    - name: Run the role that must fail
+      ansible.builtin.include_role:
+        name: "{{ rejected_role }}"
+        tasks_from: "{{ rejected_tasks_from | default('main') }}"
+
+    - name: Fail because the role succeeded
+      ansible.builtin.fail:
+        msg: The role succeeded.
+  rescue:
+    - name: Verify that the expected task failed
+      ansible.builtin.assert:
+        that:
+          - ansible_failed_task.name == rejected_task
+          # "is defined" is also false if the message uses an undefined
+          # variable. That must fail instead of skipping the check.
+          - >-
+            lookup('ansible.builtin.varnames', '^rejected_message$')
+            | length == 0
+            or (rejected_message | length > 0
+            and rejected_message in rejected_output)
+        fail_msg: >-
+          Expected "{{ rejected_task }}" to fail
+          {{ 'with "' ~ rejected_message ~ '"'
+          if rejected_message is defined else '' }}
+          but "{{ ansible_failed_task.name }}" failed:
+          {{ rejected_output }}
+      vars:
+        # A failed loop has the real errors only in its item results. The
+        # output of successful items does not count. Output of a no_log task
+        # is ignored too: users never see it, and it must not be printed here.
+        rejected_results: >-
+          {{ [] if ansible_failed_task.no_log else [ansible_failed_result]
+          + (ansible_failed_result.results | default([])
+          | selectattr('failed', 'defined') | selectattr('failed')) }}
+        rejected_output: >-
+          {{ (rejected_results | map(attribute='msg', default='') | list
+          + rejected_results | map(attribute='stdout', default='') | list
+          + rejected_results | map(attribute='stderr', default='') | list)
+          | join(' ') }}
