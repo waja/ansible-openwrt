@@ -1,0 +1,207 @@
+# extensions/molecule/default/tasks/verify_package_retry.yml
+---
+- name: Test package installation with aborted downloads
+  vars:
+    router_packages_managed_services: []
+    router_packages_list:
+      - molecule-main
+      - molecule-other
+  block:
+    # /usr/sbin precedes /usr/bin in PATH. Like apk, the mock installs the
+    # remaining packages if one download breaks off, and it always completes
+    # missing dependencies. "broken" holds a package and the number of its
+    # downloads that still break off.
+    - name: Create a mock apk that aborts downloads
+      community.openwrt.copy:
+        content: |
+          #!/bin/sh
+          state=/tmp/ansible-molecule-apk
+          if [ "$1" = info ]; then
+            [ -e "$state/installed/$3" ]
+            exit
+          fi
+          echo "$*" >> "$state/calls"
+          [ "$1" != --update-cache ] || shift
+          [ "$1" = add ] || exit 2
+          shift
+          read -r broken count < "$state/broken"
+          rc=0
+          for package in molecule-dependency "$@"; do
+            [ ! -e "$state/installed/$package" ] || continue
+            echo "(1/1) Installing $package (1.0-r1)"
+            if [ "$package" = "$broken" ] && [ "$count" -gt 0 ]; then
+              echo "$broken $((count - 1))" > "$state/broken"
+              echo "ERROR: $package-1.0-r1: Connection aborted" >&2
+              rc=1
+              continue
+            fi
+            : > "$state/installed/$package"
+          done
+          exit "$rc"
+        dest: /usr/sbin/apk
+        mode: '0755'
+
+    - name: Abort the first download of a requested package
+      ansible.builtin.raw: |
+        mkdir -p /tmp/ansible-molecule-apk/installed
+        echo 'molecule-main 1' > /tmp/ansible-molecule-apk/broken
+      changed_when: false
+
+    - name: Install packages with an aborted first download
+      ansible.builtin.include_role:
+        name: router_packages
+
+    - name: Read the result of the repeated installation
+      ansible.builtin.raw: |
+        cd /tmp/ansible-molecule-apk && ls installed && cat calls
+        ls -d /tmp/router-packages-restart-pending
+      register: router_packages_test_retry
+      changed_when: false
+
+    - name: Verify the second attempt installed the missing package
+      ansible.builtin.assert:
+        that:
+          - router_packages_install_result is changed
+          - router_packages_install_result.attempts == 2
+          - >-
+            router_packages_test_retry.stdout_lines | map('trim') | list == [
+              'molecule-dependency', 'molecule-main', 'molecule-other',
+              '--update-cache add molecule-main molecule-other',
+              '--update-cache add molecule-main',
+              '/tmp/router-packages-restart-pending'
+            ]
+
+    # No marker is pending, as on a first run.
+    - name: Abort the first download of a dependency
+      ansible.builtin.raw: |
+        rm -f /tmp/router-packages-restart-pending
+        cd /tmp/ansible-molecule-apk && rm -f calls installed/*
+        echo 'molecule-dependency 1' > broken
+      changed_when: false
+
+    - name: Install packages with an aborted dependency download
+      ansible.builtin.include_role:
+        name: router_packages
+
+    - name: Read the result of the completed installation
+      ansible.builtin.raw: |
+        cd /tmp/ansible-molecule-apk && ls installed && cat calls
+        ls -d /tmp/router-packages-restart-pending
+      register: router_packages_test_dependency
+      changed_when: false
+
+    # The module reports success on the first attempt. Only the return code
+    # of apk shows that something is missing.
+    - name: Verify the missing dependency was installed
+      ansible.builtin.assert:
+        that:
+          - not router_packages_pending_restart_stat.stat.exists
+          - router_packages_install_result is succeeded
+          - router_packages_install_result.attempts == 1
+          - router_packages_install_result.rc != 0
+          - router_packages_dependency_result is changed
+          - >-
+            router_packages_test_dependency.stdout_lines
+            | map('trim') | list == [
+              'molecule-dependency', 'molecule-main', 'molecule-other',
+              '--update-cache add molecule-main molecule-other', 'add',
+              '/tmp/router-packages-restart-pending'
+            ]
+
+    # The pending marker is still set, as after a run that failed.
+    - name: Remove the dependency as if an earlier run had failed
+      ansible.builtin.raw: |
+        rm /tmp/ansible-molecule-apk/installed/molecule-dependency
+        mkdir -p /tmp/router-packages-restart-completed
+      changed_when: false
+
+    - name: Install packages after an earlier failed run
+      ansible.builtin.include_role:
+        name: router_packages
+
+    - name: Read the result after the earlier failed run
+      ansible.builtin.raw: |
+        ls /tmp/ansible-molecule-apk/installed
+        ls -d /tmp/router-packages-restart-*
+      register: router_packages_test_pending
+      changed_when: false
+
+    - name: Verify the dependency and the restart markers
+      ansible.builtin.assert:
+        that:
+          - router_packages_install_result is not changed
+          - >-
+            router_packages_test_pending.stdout_lines
+            | map('trim') | list == [
+              'molecule-dependency', 'molecule-main', 'molecule-other',
+              '/tmp/router-packages-restart-pending'
+            ]
+
+    - name: Clear the restart marker as router_base does
+      ansible.builtin.raw: |
+        rm /tmp/router-packages-restart-pending
+        rm /tmp/ansible-molecule-apk/calls
+      changed_when: false
+
+    - name: Install packages when nothing is missing
+      ansible.builtin.include_role:
+        name: router_packages
+
+    - name: Read the installation calls and restart markers
+      ansible.builtin.raw: |
+        ls -d /tmp/ansible-molecule-apk/calls \
+          /tmp/router-packages-restart-* 2>/dev/null || true
+      register: router_packages_test_unchanged
+      changed_when: false
+
+    - name: Verify nothing was installed or marked for restart
+      ansible.builtin.assert:
+        that:
+          - router_packages_install_result is not changed
+          - router_packages_dependency_result is skipped
+          - router_packages_test_unchanged.stdout | trim == ''
+
+    - name: Abort every download of a requested package
+      ansible.builtin.raw: |
+        cd /tmp/ansible-molecule-apk && rm -f calls installed/*
+        echo 'molecule-main 99' > broken
+      changed_when: false
+
+    - name: Attempt an installation that never succeeds
+      block:
+        - name: Install packages with permanently aborted downloads
+          ansible.builtin.include_role:
+            name: router_packages
+        - name: Fail because the installation was accepted
+          ansible.builtin.fail:
+            msg: accepted
+      rescue:
+        - name: Verify the last attempt fails with the apk error
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name
+                == 'Install requested and required packages dynamically'
+              - >-
+                'failed to install molecule-main'
+                in ansible_failed_result.msg
+              - >-
+                'molecule-main-1.0-r1: Connection aborted'
+                in ansible_failed_result.msg
+
+    - name: Count the installation attempts
+      ansible.builtin.raw: wc -l < /tmp/ansible-molecule-apk/calls
+      register: router_packages_test_attempts
+      changed_when: false
+
+    - name: Verify the installation was repeated three times
+      ansible.builtin.assert:
+        that:
+          - router_packages_test_attempts.stdout | trim == '4'
+  always:
+    - name: Remove the mock apk and its state
+      ansible.builtin.raw: |
+        rm -rf /usr/sbin/apk /tmp/ansible-molecule-apk
+        rm -rf /tmp/router-packages-restart-pending
+        rm -rf /tmp/router-packages-restart-completed
+      changed_when: false

@@ -28,6 +28,30 @@
         state: present
         update_cache: true
       register: router_packages_install_result
+      until: router_packages_install_result is succeeded
+      retries: 3
+      delay: 10
+
+    # The apk module only checks the requested packages. If the download of
+    # one of their dependencies breaks off, it reports success, although it
+    # returns the nonzero return code of apk. A later run finds nothing to
+    # install. "apk add" without package names installs what is still
+    # missing. A pending marker can stem from a run that failed here.
+    - name: Install dependencies missing after aborted downloads
+      community.openwrt.command:
+        cmd: apk add
+      register: router_packages_dependency_result
+      until: router_packages_dependency_result is succeeded
+      retries: 3
+      delay: 10
+      changed_when: >-
+        router_packages_dependency_result.stdout
+        is search('^\\(\\d+/\\d+\\) ', multiline=true)
+      when:
+        - openwrt_package_manager == 'apk'
+        - >-
+          router_packages_install_result.rc != 0
+          or router_packages_pending_restart_stat.stat.exists
 
     # Must run immediately after package installation: a handler could
     # run too late and leave stale completion markers for the next role.
@@ -35,7 +59,9 @@
       community.openwrt.file:
         path: /tmp/router-packages-restart-completed
         state: absent
-      when: router_packages_install_result.changed
+      when: >-
+        router_packages_install_result.changed
+        or router_packages_dependency_result is changed
 
     - name: Clear restart marker when packages did not change
       community.openwrt.file:
@@ -43,6 +69,7 @@
         state: absent
       when:
         - not router_packages_install_result.changed
+        - router_packages_dependency_result is not changed
         - not router_packages_pending_restart_stat.stat.exists
       changed_when: false
   always:

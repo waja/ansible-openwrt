@@ -1232,6 +1232,11 @@
         that:
           - router_packages_install_list == ['busybox', 'snmpd']
 
+    - name: Test package installation with aborted downloads
+      ansible.builtin.include_tasks: tasks/verify_package_retry.yml
+      tags:
+        - molecule-idempotence-notest
+
     - name: Test OWUT update-check behavior
       tags:
         - molecule-idempotence-notest
