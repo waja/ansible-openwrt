@@ -1,0 +1,116 @@
+# extensions/molecule/default/tasks/verify_package_errors.yml
+---
+# These tests use the real apk. The packages are built here, because the
+# image cannot create packages with apk itself.
+- name: Test package errors that remain after the installation
+  vars:
+    router_packages_managed_services: []
+    router_packages_list:
+      - busybox
+  block:
+    # The package with the failing script only contains a directory. The
+    # other one claims a file of base-files, which apk refuses to overwrite.
+    - name: Build a package with a failing script and a conflicting package
+      ansible.builtin.raw: |
+        set -e
+        umask 022
+        mkdir -p /tmp/ansible-molecule-packages/root/mnt
+        cd /tmp/ansible-molecule-packages
+        mkdir root/etc
+        cp /etc/banner root/etc/
+        build() { # name, exit status of the script, content
+          tar -cz -C root -f data "$3"
+          {
+            echo "pkgname = $1"
+            echo "pkgver = 1.0-r1"
+            echo "arch = noarch"
+            echo "size = 1"
+            echo "datahash = $(sha256sum data | cut -d ' ' -f 1)"
+          } > .PKGINFO
+          printf '#!/bin/sh\nexit %s\n' "$2" > .post-install
+          chmod 755 .post-install
+          tar -cf control .PKGINFO .post-install
+          # The data follows, so drop the blocks that end the archive.
+          head -c "$(($(wc -c < control) - 1024))" control | gzip > "$1.apk"
+          cat data >> "$1.apk"
+        }
+        build molecule-script 1 mnt
+        build molecule-conflict 0 etc
+      changed_when: false
+
+    - name: Install the package with the failing script
+      ansible.builtin.raw: |
+        touch /tmp/router-packages-restart-pending
+        apk add --no-network --allow-untrusted \
+          /tmp/ansible-molecule-packages/molecule-script.apk
+      register: router_packages_test_script
+      changed_when: false
+      failed_when: "'1 error;' not in router_packages_test_script.stdout"
+
+    - name: Install packages after a failed package script
+      ansible.builtin.include_role:
+        name: router_packages
+
+    - name: Verify the failed package script was tolerated
+      ansible.builtin.assert:
+        that:
+          - router_packages_dependency_result.rc == 1
+          - router_packages_dependency_result is not changed
+
+    - name: Install the conflicting package
+      ansible.builtin.raw: |
+        apk add --no-network --allow-untrusted \
+          /tmp/ansible-molecule-packages/molecule-conflict.apk 2>&1
+      register: router_packages_test_conflict
+      changed_when: false
+      failed_when: >-
+        'trying to overwrite etc/banner owned by base-files'
+        not in router_packages_test_conflict.stdout
+
+    # apk lists the package as installed, although its file is missing.
+    - name: Verify apk reports the incomplete package as installed
+      ansible.builtin.raw: apk info -e molecule-conflict
+      changed_when: false
+
+    - name: Attempt an installation with an incomplete package
+      block:
+        - name: Install packages after a file conflict
+          ansible.builtin.include_role:
+            name: router_packages
+        - name: Fail because the incomplete package was accepted
+          ansible.builtin.fail:
+            msg: accepted
+      rescue:
+        - name: Verify the error names the incomplete package
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name
+                == 'Verify that only package scripts failed'
+              - >-
+                'after a file conflict: molecule-conflict.'
+                in ansible_failed_result.msg
+              - >-
+                'with a failed script: molecule-script.'
+                in ansible_failed_result.msg
+
+    - name: Read the restart marker and lock after the file conflict
+      ansible.builtin.raw: |
+        ls -d /tmp/router-packages-restart-* \
+          /root/.ansible-locks/router-packages-restart-lock 2>/dev/null
+      register: router_packages_test_conflict_state
+      changed_when: false
+      failed_when: >-
+        router_packages_test_conflict_state.stdout | trim
+        != '/tmp/router-packages-restart-pending'
+  always:
+    - name: Remove the test packages
+      ansible.builtin.raw: |
+        rm -rf /tmp/ansible-molecule-packages
+        rm -f /tmp/router-packages-restart-pending
+        for package in molecule-script molecule-conflict; do
+          # apk returns an error as long as the other package is installed.
+          apk del --no-network "$package" || true
+        done
+        ! apk info | grep '^molecule-'
+      changed_when: false

@@ -123,6 +123,15 @@ missing after an aborted download, with the same number of attempts.
 A permanent error, such as an unknown package name, therefore fails the
 task about 30 seconds later. The error message is that of the last attempt.
 
+## Remaining package errors
+
+With `apk`, the role fails if a package is installed without all of its files,
+for example because another package already owns one of them. The error message
+names the affected packages. Remove one of the conflicting packages, or choose
+another one. The role accepts a package whose files are complete but whose
+installation script failed. `apk` only reports these errors when the role
+installs packages or a service restart is still pending from an earlier run.
+
 ## Package and service restart coordination
 
 The package and base roles coordinate service restarts through a shared

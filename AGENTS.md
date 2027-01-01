@@ -393,8 +393,12 @@ Always select dynamically via the fact set by
   Its result still contains the nonzero return code of `apk`.
   `router_packages` therefore runs `apk add` without package names, with
   the same retries, after a nonzero return code or if a restart marker from
-  an earlier run is pending. Its `changed` value also affects the restart
-  markers.
+  an earlier run is pending. After a failed package script or a file
+  conflict, `apk` returns an error on every call, even if nothing is left to
+  install. The role then reads the package states with `apk query`: it
+  tolerates `broken-script`, but fails on `broken-files` and on errors that
+  the failed scripts do not explain.
+  Its `changed` value also affects the restart markers.
 - `router_packages` owns package installation; base service configuration
   belongs in `router_base`. The package role derives service packages from
   `router_packages_managed_services` through `router_packages_service_package_map`;

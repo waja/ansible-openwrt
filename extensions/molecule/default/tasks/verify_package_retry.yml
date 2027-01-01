@@ -10,7 +10,8 @@
     # /usr/sbin precedes /usr/bin in PATH. Like apk, the mock installs the
     # remaining packages if one download breaks off, and it always completes
     # missing dependencies. "broken" holds a package and the number of its
-    # downloads that still break off.
+    # downloads that still break off. If "script-error" exists, a package
+    # script has failed, and every call returns an error.
     - name: Create a mock apk that aborts downloads
       community.openwrt.copy:
         content: |
@@ -20,24 +21,32 @@
             [ -e "$state/installed/$3" ]
             exit
           fi
+          if [ "$1" = query ]; then
+            echo '[{"name": "molecule-other",'
+            echo '  "status": ["installed", "broken-script"]}]'
+            exit
+          fi
           echo "$*" >> "$state/calls"
           [ "$1" != --update-cache ] || shift
           [ "$1" = add ] || exit 2
           shift
           read -r broken count < "$state/broken"
-          rc=0
+          errors=0
+          [ ! -e "$state/script-error" ] || errors=1
           for package in molecule-dependency "$@"; do
             [ ! -e "$state/installed/$package" ] || continue
             echo "(1/1) Installing $package (1.0-r1)"
             if [ "$package" = "$broken" ] && [ "$count" -gt 0 ]; then
               echo "$broken $((count - 1))" > "$state/broken"
               echo "ERROR: $package-1.0-r1: Connection aborted" >&2
-              rc=1
+              errors=$((errors + 1))
               continue
             fi
             : > "$state/installed/$package"
           done
-          exit "$rc"
+          [ "$errors" -gt 0 ] || exit 0
+          echo "$errors error; 1.0 MiB in 3 packages"
+          exit 1
         dest: /usr/sbin/apk
         mode: '0755'
 
@@ -160,6 +169,37 @@
           - router_packages_install_result is not changed
           - router_packages_dependency_result is skipped
           - router_packages_test_unchanged.stdout | trim == ''
+
+    # The first attempt installs the dependency but returns an error. The
+    # second one finds nothing to install and returns the same error.
+    - name: Simulate a failed package script and restart progress
+      ansible.builtin.raw: |
+        cd /tmp/ansible-molecule-apk && rm -f calls
+        rm installed/molecule-dependency
+        touch script-error /tmp/router-packages-restart-pending
+        mkdir -p /tmp/router-packages-restart-completed
+      changed_when: false
+
+    - name: Install packages after a failed package script
+      ansible.builtin.include_role:
+        name: router_packages
+
+    - name: Read the result after the failed package script
+      ansible.builtin.raw: |
+        cd /tmp/ansible-molecule-apk && rm script-error
+        ls installed && cat calls && ls -d /tmp/router-packages-restart-*
+      register: router_packages_test_script_error
+      changed_when: false
+
+    - name: Verify only the package script error is tolerated
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_packages_test_script_error.stdout_lines
+            | map('trim') | list == [
+              'molecule-dependency', 'molecule-main', 'molecule-other',
+              'add', 'add', '/tmp/router-packages-restart-pending'
+            ]
 
     - name: Abort every download of a requested package
       ansible.builtin.raw: |
