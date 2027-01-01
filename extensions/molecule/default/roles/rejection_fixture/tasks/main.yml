@@ -1,0 +1,17 @@
+# extensions/molecule/default/roles/rejection_fixture/tasks/main.yml
+#
+# Fails in a chosen way to test tasks/verify_role_rejected.yml.
+---
+- name: Check every item
+  ansible.builtin.raw: |
+    echo "stdout of {{ item }}"
+    echo "stderr of {{ item }}" >&2
+    [ "{{ item }}" = good ]
+  loop: "{{ rejection_fixture_items }}"
+  changed_when: false
+  no_log: "{{ rejection_fixture_hidden }}"
+
+- name: Reject the input
+  ansible.builtin.fail:
+    msg: The input was rejected.
+  when: not rejection_fixture_accepted

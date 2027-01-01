@@ -424,6 +424,11 @@ Always select dynamically via the fact set by
   Remove the task once all tested releases contain that fix. Do not add
   `NET_ADMIN` instead: netifd then takes over `eth0` and breaks package
   downloads.
+- In the `default` scenario, test rejected role input by including
+  `tasks/verify_role_rejected.yml` instead of writing a `block`/`rescue`.
+  `rejected_task` names the task that must fail. Set `rejected_message` too
+  if the text is part of the expected behavior or if several checks share
+  one task. Check in a separate task that nothing was changed.
 - `community.openwrt.init` must run before all other roles in
   `converge.yml`
 - Each scenario defines one platform using Molecule environment

@@ -4,6 +4,47 @@
   hosts: all
   gather_facts: false
   tasks:
+    - name: Verify the check for rejected role input itself
+      ansible.builtin.include_tasks: tasks/verify_rejection_check.yml
+      loop:
+        - name: expected task without a message
+        - name: message of the failed task
+          checked_items: []
+          task: Reject the input
+          message: The input was rejected
+        - name: standard output of a failed loop item
+          message: stdout of bad
+        - name: error output of a failed loop item
+          message: stderr of bad
+        - name: role that succeeds
+          checked_items: []
+          accepted: true
+          error: but "Fail because the role succeeded" failed
+        - name: failure of another task
+          task: Reject the input
+          error: but "Check every item" failed
+        - name: missing message
+          message: not in the output
+          error: to fail with "not in the output"
+        - name: message of a successful loop item only
+          message: stdout of good
+          error: to fail with "stdout of good"
+        - name: no_log task without a message
+          hidden: true
+        - name: message only in the output of a no_log task
+          hidden: true
+          message: stderr of bad
+          error: to fail with "stderr of bad"
+        - name: empty message
+          message: ""
+          error: to fail with ""
+        - name: message with an undefined variable
+          undefined_message: true
+          error: no attribute 'message'
+      loop_control:
+        loop_var: rejection_case
+        label: "{{ rejection_case.name }}"
+
     # Covers the netifd workaround in prepare.yml after both converge passes.
     - name: Verify netifd answers on ubus or is not running
       ansible.builtin.raw: |

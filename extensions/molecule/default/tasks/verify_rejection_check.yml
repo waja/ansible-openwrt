@@ -1,0 +1,49 @@
+# extensions/molecule/default/tasks/verify_rejection_check.yml
+#
+# Tests verify_role_rejected.yml with one rejection_case. The check must
+# pass, or fail with the text in rejection_case.error.
+---
+- name: Run the check and record its result
+  vars:
+    rejected_role: rejection_fixture
+    rejected_task: "{{ rejection_case.task | default('Check every item') }}"
+    rejection_fixture_items: >-
+      {{ rejection_case.checked_items | default(["good", "bad"]) }}
+    rejection_fixture_accepted: >-
+      {{ rejection_case.accepted | default(false) }}
+    rejection_fixture_hidden: "{{ rejection_case.hidden | default(false) }}"
+  block:
+    - name: Run the check without a message
+      ansible.builtin.include_tasks: verify_role_rejected.yml
+      when:
+        - rejection_case.message is not defined
+        - rejection_case.undefined_message is not defined
+
+    - name: Run the check with a message
+      ansible.builtin.include_tasks: verify_role_rejected.yml
+      vars:
+        rejected_message: "{{ rejection_case.message }}"
+      when: >-
+        rejection_case.message is defined
+        or rejection_case.undefined_message is defined
+
+    - name: Record that the check passed
+      ansible.builtin.set_fact:
+        rejection_check_error: ""
+  rescue:
+    - name: Record why the check failed
+      ansible.builtin.set_fact:
+        rejection_check_error: >-
+          {{ ansible_failed_task.name }}: {{ ansible_failed_result.msg }}
+
+- name: Verify the result of the check
+  ansible.builtin.assert:
+    that:
+      - (rejection_check_error == '') == (rejection_case.error is not defined)
+      - rejection_case.error | default('') in rejection_check_error
+      - >-
+        rejection_check_error == ''
+        or rejection_check_error is
+        match('Verify that the expected task failed: ')
+    fail_msg: >-
+      {{ rejection_case.name }}: unexpected result "{{ rejection_check_error }}"
