@@ -19,25 +19,13 @@
         that:
           - router_storage_detection.state in ['unsupported', 'unknown']
 
-    - name: Capture rejected expansion for unsupported container storage
-      block:
-        - name: Attempt to expand unsupported container storage
-          ansible.builtin.include_role:
-            name: router_storage
-          vars:
-            router_storage_expand_root: true
-      rescue:
-        - name: Record unsupported expansion rejection
-          ansible.builtin.set_fact:
-            router_storage_unsupported_failure: >-
-              {{ ansible_failed_task.name }}
-
     - name: Verify unsupported storage is rejected before changes
-      ansible.builtin.assert:
-        that:
-          - >-
-            router_storage_unsupported_failure
-            == 'Reject unsupported layouts when root expansion is requested'
+      ansible.builtin.include_tasks: tasks/verify_role_rejected.yml
+      vars:
+        rejected_role: router_storage
+        rejected_task: >-
+          Reject unsupported layouts when root expansion is requested
+        router_storage_expand_root: true
 
     - name: Apply router system role
       ansible.builtin.include_role:

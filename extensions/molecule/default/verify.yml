@@ -2469,26 +2469,13 @@
           ansible.builtin.raw: echo /dev/sda1 > /tmp/block.devices
           changed_when: true
 
-        - name: Configure the external mount
-          block:
-            - name: Mount the fake filesystem
-              ansible.builtin.include_role:
-                name: router_storage
-              vars:
-                router_storage_mounts: "{{ router_storage_test_mounts }}"
-            - name: Fail because the fake mount was accepted
-              ansible.builtin.fail:
-                msg: accepted
-          rescue:
-            - name: Verify only the mount verification failed
-              ansible.builtin.assert:
-                that:
-                  - >-
-                    ansible_failed_task.name
-                    == 'Mount and verify external storage'
-                  - >-
-                    'uci delete fstab.router_storage_molecule'
-                    in (ansible_failed_result | string)
+        - name: Verify only the mount verification fails for a valid mount
+          ansible.builtin.include_tasks: tasks/verify_role_rejected.yml
+          vars:
+            rejected_role: router_storage
+            rejected_task: Mount and verify external storage
+            rejected_message: uci delete fstab.router_storage_molecule
+            router_storage_mounts: "{{ router_storage_test_mounts }}"
 
         - name: Read the resulting fstab state
           ansible.builtin.raw: |
