@@ -201,10 +201,47 @@
               'add', 'add', '/tmp/router-packages-restart-pending'
             ]
 
+    # An interrupted run of router_base leaves restart progress behind.
+    - name: Abort every download of a dependency
+      ansible.builtin.raw: |
+        cd /tmp/ansible-molecule-apk && rm -f calls installed/*
+        echo 'molecule-dependency 99' > broken
+        mkdir -p /tmp/router-packages-restart-completed
+      changed_when: false
+
+    - name: Attempt to install a dependency that never succeeds
+      block:
+        - name: Install packages with a permanently aborted dependency
+          ansible.builtin.include_role:
+            name: router_packages
+        - name: Fail because the missing dependency was accepted
+          ansible.builtin.fail:
+            msg: accepted
+      rescue:
+        - name: Verify the dependency installation fails
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name
+                == 'Install dependencies missing after aborted downloads'
+
+    - name: Read the restart markers after the failed dependency
+      ansible.builtin.raw: ls -d /tmp/router-packages-restart-*
+      register: router_packages_test_failed_dependency
+      changed_when: false
+
+    - name: Verify a failed dependency resets the restart progress
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_packages_test_failed_dependency.stdout | trim
+            == '/tmp/router-packages-restart-pending'
+
     - name: Abort every download of a requested package
       ansible.builtin.raw: |
         cd /tmp/ansible-molecule-apk && rm -f calls installed/*
         echo 'molecule-main 99' > broken
+        mkdir -p /tmp/router-packages-restart-completed
       changed_when: false
 
     - name: Attempt an installation that never succeeds
@@ -238,10 +275,65 @@
       ansible.builtin.assert:
         that:
           - router_packages_test_attempts.stdout | trim == '4'
-  always:
-    - name: Remove the mock apk and its state
+
+    - name: Read the restart markers after the failed installation
+      ansible.builtin.raw: ls -d /tmp/router-packages-restart-*
+      register: router_packages_test_failed_install
+      changed_when: false
+
+    - name: Verify a failed installation resets the restart progress
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_packages_test_failed_install.stdout | trim
+            == '/tmp/router-packages-restart-pending'
+
+    # opkg installs the package, but then returns a configuration error. The
+    # second attempt finds the package installed and changes nothing.
+    - name: Create a mock opkg with a configuration error
+      community.openwrt.copy:
+        content: |
+          #!/bin/sh
+          state=/tmp/ansible-molecule-apk/opkg-installed
+          case "$1" in
+            status) [ ! -e "$state" ] || echo "Package: $2" ;;
+            install) touch "$state"; exit 255 ;;
+          esac
+        dest: /usr/sbin/opkg
+        mode: '0755'
+
+    - name: Prepare restart progress without a pending restart
       ansible.builtin.raw: |
-        rm -rf /usr/sbin/apk /tmp/ansible-molecule-apk
+        rm -f /tmp/router-packages-restart-pending
+        mkdir -p /tmp/router-packages-restart-completed
+      changed_when: false
+
+    - name: Install a package with opkg and a configuration error
+      ansible.builtin.include_role:
+        name: router_packages
+      vars:
+        # Overrides the fact of community.openwrt.init for this call only.
+        openwrt_package_manager: opkg  # noqa: var-naming[no-role-prefix]
+        router_packages_list:
+          - molecule-main
+
+    - name: Read the restart markers after the configuration error
+      ansible.builtin.raw: ls -d /tmp/router-packages-restart-*
+      register: router_packages_test_opkg
+      changed_when: false
+
+    - name: Verify the earlier attempt is marked for restart
+      ansible.builtin.assert:
+        that:
+          - router_packages_install_result is not changed
+          - router_packages_install_result.attempts == 2
+          - >-
+            router_packages_test_opkg.stdout | trim
+            == '/tmp/router-packages-restart-pending'
+  always:
+    - name: Remove the mock package managers and their state
+      ansible.builtin.raw: |
+        rm -rf /usr/sbin/apk /usr/sbin/opkg /tmp/ansible-molecule-apk
         rm -rf /tmp/router-packages-restart-pending
         rm -rf /tmp/router-packages-restart-completed
       changed_when: false

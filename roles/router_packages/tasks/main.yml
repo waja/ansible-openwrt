@@ -61,17 +61,6 @@
           router_packages_install_result.rc != 0
           or router_packages_pending_restart_stat.stat.exists
 
-    # Must run immediately after package installation: a handler could
-    # run too late and leave stale completion markers for the next role.
-    - name: Reset restart progress after package changes  # noqa: no-handler
-      community.openwrt.file:
-        path: /tmp/router-packages-restart-completed
-        state: absent
-      when: >-
-        router_packages_install_result.changed
-        or router_packages_dependency_result is changed
-        or router_packages_dependency_result.attempts | default(1) > 1
-
     - name: Read the package states after a remaining apk error
       community.openwrt.command:
         cmd: apk query --installed --format json --fields name,status *
@@ -115,16 +104,40 @@
              | map(attribute='name') | list }}
       when: router_packages_state_result is not skipped
 
+    # A failed attempt can have changed packages, although the next one then
+    # finds nothing to install. Therefore, keep the marker after a retry.
     - name: Clear restart marker when packages did not change
       community.openwrt.file:
         path: /tmp/router-packages-restart-pending
         state: absent
       when:
         - not router_packages_install_result.changed
+        - router_packages_install_result.attempts | default(1) == 1
         - router_packages_dependency_result is not changed
+        - router_packages_dependency_result.attempts | default(1) == 1
         - not router_packages_pending_restart_stat.stat.exists
       changed_when: false
   always:
-    - name: Release the shared service restart lock
-      ansible.builtin.include_tasks:
-        file: ../../../includes/router_service_restart_lock/release.yml
+    - name: Reset restart progress and release the lock
+      block:
+        # Must run immediately after package installation: a handler could
+        # run too late and leave stale completion markers for the next role.
+        # A failed attempt can have changed some of the packages, also if a
+        # retry then finds nothing to do.
+        - name: Reset restart progress after package changes
+          community.openwrt.file:
+            path: /tmp/router-packages-restart-completed
+            state: absent
+          when: >-
+            router_packages_install_result is defined
+            and (router_packages_install_result is changed
+                 or router_packages_install_result is failed
+                 or router_packages_install_result.attempts | default(1) > 1
+                 or router_packages_dependency_result is changed
+                 or router_packages_dependency_result is failed
+                 or router_packages_dependency_result.attempts
+                 | default(1) > 1)
+      always:
+        - name: Release the shared service restart lock
+          ansible.builtin.include_tasks:
+            file: ../../../includes/router_service_restart_lock/release.yml

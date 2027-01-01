@@ -398,7 +398,10 @@ Always select dynamically via the fact set by
   install. The role then reads the package states with `apk query`: it
   tolerates `broken-script`, but fails on `broken-files` and on errors that
   the failed scripts do not explain.
-  Its `changed` value also affects the restart markers.
+  Its `changed` value also affects the restart markers. The restart progress
+  is reset in the `always` section, because a failed installation can have
+  changed some of the packages. For the same reason, a retry keeps the
+  pending marker, even if the last attempt reports no change.
 - `router_packages` owns package installation; base service configuration
   belongs in `router_base`. The package role derives service packages from
   `router_packages_managed_services` through `router_packages_service_package_map`;
