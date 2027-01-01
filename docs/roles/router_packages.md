@@ -111,6 +111,27 @@ Include every mapping entry you still need, including defaults for
 services you continue to manage. To make one service install multiple
 packages, list all package names under that service.
 
+## Aborted downloads
+
+If the installation fails, for example because a download breaks off, the
+role makes up to four attempts in total: the initial attempt plus three
+retries, with a 10-second delay before each retry. Packages that were already
+installed are kept, and `apk` removes the files of a package whose download
+broke off. With `apk`, the role also installs dependencies that are still
+missing after an aborted download, with the same number of attempts.
+
+A permanent error, such as an unknown package name, therefore fails the
+task about 30 seconds later. The error message is that of the last attempt.
+
+## Remaining package errors
+
+With `apk`, the role fails if a package is installed without all of its files,
+for example because another package already owns one of them. The error message
+names the affected packages. Remove one of the conflicting packages, or choose
+another one. The role accepts a package whose files are complete but whose
+installation script failed. `apk` only reports these errors when the role
+installs packages or a service restart is still pending from an earlier run.
+
 ## Package and service restart coordination
 
 The package and base roles coordinate service restarts through a shared

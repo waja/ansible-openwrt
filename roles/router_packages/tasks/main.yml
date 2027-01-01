@@ -28,24 +28,116 @@
         state: present
         update_cache: true
       register: router_packages_install_result
+      until: router_packages_install_result is succeeded
+      retries: 3
+      delay: 10
 
-    # Must run immediately after package installation: a handler could
-    # run too late and leave stale completion markers for the next role.
-    - name: Reset restart progress after package changes  # noqa: no-handler
-      community.openwrt.file:
-        path: /tmp/router-packages-restart-completed
-        state: absent
-      when: router_packages_install_result.changed
+    # The apk module only checks the requested packages. If the download of
+    # one of their dependencies breaks off, it reports success, although it
+    # returns the nonzero return code of apk. A later run finds nothing to
+    # install. "apk add" without package names installs what is still
+    # missing. A pending marker can stem from a run that failed here.
+    # After a failed package script or a file conflict, every apk call returns
+    # an error. If its output then starts with the summary, no package was left
+    # to install. The next tasks check the reason for the error.
+    - name: Install dependencies missing after aborted downloads
+      community.openwrt.command:
+        cmd: apk add
+      register: router_packages_dependency_result
+      until: router_packages_dependency_result is succeeded
+      retries: 3
+      delay: 10
+      changed_when: >-
+        router_packages_dependency_result.stdout
+        is search('^\\(\\d+/\\d+\\) ', multiline=true)
+      failed_when:
+        - router_packages_dependency_result.rc != 0
+        - >-
+          router_packages_dependency_result.stdout
+          is not match('\\d+ errors?; ')
+      when:
+        - openwrt_package_manager == 'apk'
+        - >-
+          router_packages_install_result.rc != 0
+          or router_packages_pending_restart_stat.stat.exists
 
+    - name: Read the package states after a remaining apk error
+      community.openwrt.command:
+        cmd: apk query --installed --format json --fields name,status *
+      register: router_packages_state_result
+      changed_when: false
+      when:
+        - router_packages_dependency_result is not skipped
+        - router_packages_dependency_result.rc != 0
+
+    # apk counts one error for each package with missing files or a failed
+    # script. Only failed scripts are accepted, and they must explain all
+    # errors.
+    - name: Verify that only package scripts failed
+      ansible.builtin.assert:
+        that:
+          - router_packages_broken_files | length == 0
+          - >-
+            router_packages_broken_scripts | length
+            == router_packages_dependency_result.stdout
+            | regex_search('^\\d+') | int
+        fail_msg: >-
+          apk reports errors other than failed package scripts.
+          Packages with missing files, for example after a file conflict:
+          {{ router_packages_broken_files | join(', ')
+             | default('none', true) }}.
+          Packages with a failed script:
+          {{ router_packages_broken_scripts | join(', ')
+             | default('none', true) }}.
+          Output of apk: {{ router_packages_dependency_result.stdout }}
+        quiet: true
+      vars:
+        router_packages_states: >-
+          {{ router_packages_state_result.stdout | from_json }}
+        router_packages_broken_files: >-
+          {{ router_packages_states
+             | selectattr('status', 'contains', 'broken-files')
+             | map(attribute='name') | list }}
+        router_packages_broken_scripts: >-
+          {{ router_packages_states
+             | selectattr('status', 'contains', 'broken-script')
+             | map(attribute='name') | list }}
+      when: router_packages_state_result is not skipped
+
+    # A failed attempt can have changed packages, although the next one then
+    # finds nothing to install. Therefore, keep the marker after a retry.
     - name: Clear restart marker when packages did not change
       community.openwrt.file:
         path: /tmp/router-packages-restart-pending
         state: absent
       when:
         - not router_packages_install_result.changed
+        - router_packages_install_result.attempts | default(1) == 1
+        - router_packages_dependency_result is not changed
+        - router_packages_dependency_result.attempts | default(1) == 1
         - not router_packages_pending_restart_stat.stat.exists
       changed_when: false
   always:
-    - name: Release the shared service restart lock
-      ansible.builtin.include_tasks:
-        file: ../../../includes/router_service_restart_lock/release.yml
+    - name: Reset restart progress and release the lock
+      block:
+        # Must run immediately after package installation: a handler could
+        # run too late and leave stale completion markers for the next role.
+        # A failed attempt can have changed some of the packages, also if a
+        # retry then finds nothing to do.
+        - name: Reset restart progress after package changes
+          community.openwrt.file:
+            path: /tmp/router-packages-restart-completed
+            state: absent
+          when: >-
+            router_packages_install_result is defined
+            and (router_packages_install_result is changed
+                 or router_packages_install_result is failed
+                 or router_packages_install_result.attempts | default(1) > 1
+                 or router_packages_dependency_result is changed
+                 or router_packages_dependency_result is failed
+                 or router_packages_dependency_result.attempts
+                 | default(1) > 1)
+      always:
+        - name: Release the shared service restart lock
+          ansible.builtin.include_tasks:
+            file: ../../../includes/router_service_restart_lock/release.yml

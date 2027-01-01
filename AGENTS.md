@@ -375,6 +375,9 @@ Always select dynamically via the fact set by
         state: present
         update_cache: true
       register: router_packages_install_result
+      until: router_packages_install_result is succeeded
+      retries: 3
+      delay: 10
 
 - The `action:` form is required. The module name cannot be used as a
   task key when built from a variable.
@@ -383,6 +386,22 @@ Always select dynamically via the fact set by
 - Keep the installation result registered as
   `router_packages_install_result`; restart-marker handling depends on
   its `changed` value.
+- `retries: 3` means up to four attempts in total: the initial attempt plus
+  three retries, with a 10-second delay before each retry.
+- `community.openwrt.apk` reports success if only the download of a
+  dependency broke off, and does not install it on the next call either.
+  Its result still contains the nonzero return code of `apk`.
+  `router_packages` therefore runs `apk add` without package names, with
+  the same retries, after a nonzero return code or if a restart marker from
+  an earlier run is pending. After a failed package script or a file
+  conflict, `apk` returns an error on every call, even if nothing is left to
+  install. The role then reads the package states with `apk query`: it
+  tolerates `broken-script`, but fails on `broken-files` and on errors that
+  the failed scripts do not explain.
+  Its `changed` value also affects the restart markers. The restart progress
+  is reset in the `always` section, because a failed installation can have
+  changed some of the packages. For the same reason, a retry keeps the
+  pending marker, even if the last attempt reports no change.
 - `router_packages` owns package installation; base service configuration
   belongs in `router_base`. The package role derives service packages from
   `router_packages_managed_services` through `router_packages_service_package_map`;
