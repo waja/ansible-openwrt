@@ -9,9 +9,12 @@ router_network_interface_mode: dhcp
 # Optional static settings are gateway and dns (a list of DNS servers).
 router_network_interfaces: {}
 
-# Declarative wired topology schema. These variables are validated before
-# changes; device/VLAN UCI management is added in subsequent steps.
+# Bridges and 802.1Q VLAN devices to create, update, or (with state: absent)
+# remove. Devices that are not listed stay untouched. Bridges with
+# vlan_filtering: true are only validated so far.
 router_network_devices: []
+
+# DSA bridge VLAN membership. Only validated so far, not yet configured.
 router_network_bridge_vlans: []
 
 # Optional DHCP server settings are nested under each interface:
