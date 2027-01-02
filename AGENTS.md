@@ -29,6 +29,9 @@ Molecule tests run in Docker against the OpenWrt releases listed in
   evidence handling, and Ansible assessment design
 - `scripts/owrt-extra.sh` – read-only OpenWrt state discovery for Ansible
   migration
+- `scripts/owrt-secret-handoff.py` – explicit export of selected UCI secrets
+  from a router into an Ansible Vault file; `scripts/owrt_secret_common.py`
+  holds its document contract, Vault, and file handling
 - `extensions/molecule/default/` – Molecule scenario for hostname,
   firewall zones, packages, and base services
 - `extensions/molecule/network-static/` – isolated configuration-only
@@ -725,11 +728,15 @@ Workflow: `.github/workflows/forward-compatibility.yml`.
 
 - The workflow starts for all pull requests and pushes to
   `development`/`master`. A local full-history Git diff gates the test job
-  to changes under `scripts/**`, the shared OpenWrt version matrix, the
-  image action, or this workflow file. It also supports manual dispatch.
+  to changes under `scripts/**`, the bundle schema, the shared OpenWrt
+  version matrix, the image action, or this workflow file. It also supports manual dispatch.
 - Runs shell syntax and command-line smoke tests for
   `scripts/owrt-extra.sh` in every configured regular release image, using
   the shared OpenWrt-version matrix and image action.
+- Runs `scripts/tests/test_owrt_secret_*.py` in a separate job with the
+  hash-locked Ansible toolchain. The tests read dummy secrets over SSH from
+  a container of every configured release. Without `OPENWRT_IMAGE`, the
+  router tests are skipped.
 - The local diff avoids GitHub's changed-file API limit; if the base commit
   is unavailable, tests run by default.
 - Does not depend on the Molecule matrix. The five explicitly
