@@ -2,8 +2,8 @@
 
 The `router_firmware_upgrade` role installs an explicitly requested
 OpenWrt release. It uses OWUT to have an image built that contains the
-installed packages in their current versions, and `sysupgrade` to install
-it. It never runs `apk upgrade`.
+installed packages in the versions available for that release, and
+`sysupgrade` to install it. It never runs `apk upgrade`.
 
 The role supports stable OpenWrt releases from 25.12 onwards. It is not part
 of `playbooks/site.yml`.
@@ -52,6 +52,9 @@ inventory it would turn every later run of the playbook into an upgrade.
 | `router_firmware_upgrade_backup_dir` | empty | Absolute directory for backups on the control node |
 | `router_firmware_upgrade_owut_binary` | `router_owut_binary` or `/usr/bin/owut` | Path to the OWUT executable; the role installs OWUT only for the default path |
 | `router_firmware_upgrade_removed_packages` | `[]` | Installed packages that the new image may lack |
+| `router_firmware_upgrade_build_retries` | `15` | Further attempts while the build server is overloaded |
+| `router_firmware_upgrade_build_retry_delay` | `120` | Seconds between these attempts |
+| `router_firmware_upgrade_build_timeout` | `7200` | Seconds that one build may take, including its time in the queue |
 | `router_firmware_upgrade_reconnect_timeout` | `900` | Seconds to wait for the router each time it reboots |
 
 The playbook upgrades one router at a time. If one fails, the remaining
@@ -73,10 +76,16 @@ the role reports that no upgrade is required.
 4. It creates a configuration backup, copies it to the control node, and
    compares the checksums. If the router has a mounted `/boot` partition,
    the backup must fit there, because `sysupgrade` does not check this.
-5. It has OWUT build and download the image. OWUT verifies the checksum
-   and lets `sysupgrade` test whether the image fits the device. The image
-   manifest must name the requested release and contain all explicitly
-   installed packages, except those listed in
+5. It has OWUT build and download the image. If the build server rejects
+   the request because it is overloaded, the role tries again up to 15
+   times, two minutes apart. These pauses add up to 30 minutes. Each
+   attempt may additionally take up to two hours (7200 seconds), which
+   includes the time an accepted request waits in the queue, so the
+   playbook can run much longer than 30 minutes. Other build errors are
+   final. OWUT verifies the checksum and lets `sysupgrade` test
+   whether the image fits the device. The image manifest must name the
+   requested release and contain all explicitly installed packages, except
+   those listed in
    `router_firmware_upgrade_removed_packages`. Dependencies may change.
 6. It installs the image and waits for the router, also if it reboots more
    than once.
@@ -111,8 +120,16 @@ tested with this role.
 
 ## If something goes wrong
 
+- **The playbook was interrupted during the build:** OWUT may still run on
+  the router, and the role refuses to start a second one. Nothing has been
+  flashed yet. Stop the reported processes with `kill`, or wait until
+  they have finished.
 - **The router did not reboot:** it still runs the old firmware. The error
   message contains the OWUT output, which is also available in
+  `/tmp/router-firmware-upgrade/install.log` on the router.
+- **The installation result is unknown:** the router is still reachable
+  and has not rebooted, but OWUT has not finished. It may still be
+  flashing. Do not cut the power and do not start another upgrade. Follow
   `/tmp/router-firmware-upgrade/install.log` on the router.
 - **The router does not return:** do not cut its power while it may still
   be writing. Afterwards, use the failsafe mode or the recovery method of

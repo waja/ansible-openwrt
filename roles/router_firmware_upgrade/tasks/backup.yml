@@ -1,5 +1,25 @@
 # roles/router_firmware_upgrade/tasks/backup.yml
 ---
+# An interrupted playbook leaves OWUT running on the router. It would write
+# to the same directory as this run.
+- name: Look for another running upgrade
+  community.openwrt.command:
+    cmd: pgrep -f '[-]-image {{ router_firmware_upgrade_work_dir }}/'
+  register: router_firmware_upgrade_other
+  changed_when: false
+  failed_when: router_firmware_upgrade_other.rc not in [0, 1]
+
+- name: Require that no other upgrade is running
+  ansible.builtin.assert:
+    that:
+      - router_firmware_upgrade_other.rc == 1
+    fail_msg: >-
+      OWUT is already building or installing firmware on this router
+      (processes {{ router_firmware_upgrade_other.stdout_lines
+      | default([]) | join(', ') }}). Wait until it has finished. If this
+      is left from an interrupted playbook run and is not installing, stop
+      the processes with "kill".
+
 - name: Create and check the configuration backup on the router
   community.openwrt.command:
     cmd: |
@@ -44,7 +64,8 @@
 - name: Choose the backup file on the control node
   ansible.builtin.set_fact:
     router_firmware_upgrade_backup_file: >-
-      {{ router_firmware_upgrade_backup_dir }}/{{ inventory_hostname }}-{{
+      {{ router_firmware_upgrade_backup_dir }}/{{
+      inventory_hostname | replace('/', '_') }}-{{
       router_firmware_upgrade_board.release.version }}-{{
       now(utc=true, fmt='%Y%m%dT%H%M%SZ') }}.tar.gz
 

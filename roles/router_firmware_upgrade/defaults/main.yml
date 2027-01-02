@@ -16,5 +16,13 @@ router_firmware_upgrade_removed_packages: []
 router_firmware_upgrade_owut_binary: >-
   {{ router_owut_binary | default('/usr/bin/owut') }}
 
+# Further attempts, and the seconds between them, while the build server is
+# overloaded. The defaults add up to 30 minutes of waiting.
+router_firmware_upgrade_build_retries: 15
+router_firmware_upgrade_build_retry_delay: 120
+
+# Seconds that one attempt may take, including its time in the queue.
+router_firmware_upgrade_build_timeout: 7200
+
 # Seconds to wait for the router each time it reboots.
 router_firmware_upgrade_reconnect_timeout: 900

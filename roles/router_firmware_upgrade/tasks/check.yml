@@ -1,22 +1,26 @@
 # roles/router_firmware_upgrade/tasks/check.yml
 ---
 - name: Read OWUT options from UCI
-  community.openwrt.command:
-    cmd: uci -q show attendedsysupgrade.owut
+  community.openwrt.uci:
+    command: show
+    key: attendedsysupgrade.owut
   register: router_firmware_upgrade_owut_uci
-  check_mode: false
-  changed_when: false
-  failed_when: router_firmware_upgrade_owut_uci.rc not in [0, 1]
+  # The section is optional.
+  failed_when:
+    - router_firmware_upgrade_owut_uci is failed
+    - >-
+      'Entry not found'
+      not in router_firmware_upgrade_owut_uci.msg | default('')
 
 - name: Reject OWUT options that bypass compatibility checks
   ansible.builtin.assert:
     that:
       - >-
-        router_firmware_upgrade_owut_uci.stdout is not search(
+        router_firmware_upgrade_owut_uci.result | default('') is not search(
         "(?m)^attendedsysupgrade[.]owut[.]force="
         ~ "(?!'(0|false|no|off)'$)")
       - >-
-        router_firmware_upgrade_owut_uci.stdout
+        router_firmware_upgrade_owut_uci.result | default('')
         is not search('(?m)^attendedsysupgrade[.]owut[.]device=')
     fail_msg: >-
       Remove the options "force" and "device" from the owut section of
@@ -26,7 +30,7 @@
 - name: Check the requested release with OWUT
   community.openwrt.command:
     cmd: >-
-      {{ router_firmware_upgrade_owut_binary }} check
+      {{ router_firmware_upgrade_owut_binary | quote }} check
       --version-to {{ router_firmware_upgrade_version }}
   register: router_firmware_upgrade_check
   check_mode: false
@@ -37,9 +41,9 @@
   ansible.builtin.debug:
     msg: >-
       {{
-        (router_firmware_upgrade_check.stdout | default('')
-        ~ '\n' ~ router_firmware_upgrade_check.stderr | default(''))
-        .splitlines() | select | list
+        ((router_firmware_upgrade_check.stdout | default('')).splitlines()
+        + (router_firmware_upgrade_check.stderr | default('')).splitlines())
+        | select | list
       }}
 
 - name: Determine whether an upgrade is required

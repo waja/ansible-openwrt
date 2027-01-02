@@ -82,6 +82,11 @@
         - name: failed image build
           mode: download_error
           task: Build, download, and verify the firmware image with OWUT
+        - name: stalled image build
+          mode: stalled
+          build_timeout: 3
+          message: OWUT did not finish within 3 seconds
+          task: Build, download, and verify the firmware image with OWUT
         - name: image of another release
           mode: wrong_image
           task: Require an image of the requested release
@@ -182,15 +187,56 @@
           - >-
             firmware_calls.stdout_lines == ['check', 'download', 'install']
 
-    - name: Configure a persistent OWUT force option
+    - name: Simulate an overloaded build server
+      ansible.builtin.include_tasks: tasks/reset.yml
+      vars:
+        firmware_mode: overload
+        firmware_installed: 25.12.1
+
+    - name: Upgrade a router while the build server is overloaded
+      ansible.builtin.include_role:
+        name: router_firmware_upgrade
+      vars:
+        router_firmware_upgrade_enabled: true
+        router_firmware_upgrade_version: 25.12.2
+        router_firmware_upgrade_backup_dir: "{{ firmware_backup_dir }}"
+        router_firmware_upgrade_owut_binary: /root/owut
+        router_firmware_upgrade_build_retry_delay: 1
+
+    - name: Read the OWUT calls of the repeated build
       community.openwrt.command:
-        cmd: |
-          touch /etc/config/attendedsysupgrade
-          uci set attendedsysupgrade.owut=owut
-          uci set attendedsysupgrade.owut.force=1
-          uci commit attendedsysupgrade
-        _uses_shell: true
-      changed_when: true
+        cmd: cat /root/owut.calls
+      register: firmware_calls
+      changed_when: false
+
+    - name: Verify that the image was requested again
+      ansible.builtin.assert:
+        that:
+          - >-
+            firmware_calls.stdout_lines
+            == ['check', 'download', 'download', 'install']
+
+    - name: Create the configuration file of the OWUT options
+      community.openwrt.file:
+        path: /etc/config/attendedsysupgrade
+        state: touch
+
+    - name: Configure a persistent OWUT force option
+      community.openwrt.uci:
+        autocommit: true
+        operations:
+          - command: section
+            config: attendedsysupgrade
+            section: owut
+            type: owut
+          - command: set
+            key: attendedsysupgrade.owut.force
+            value: "1"
+
+    - name: Verify that the force option is persisted
+      ansible.builtin.include_tasks: tasks/force_option.yml
+      vars:
+        firmware_force: "1"
 
     - name: Verify that the force option is rejected
       ansible.builtin.include_tasks: tasks/rejected.yml
@@ -199,12 +245,79 @@
           name: persistent force option
           task: Reject OWUT options that bypass compatibility checks
 
-    # The next case also shows that a disabled force option is accepted.
+    # The next cases also show that a disabled force option is accepted.
+    - name: Disable the persistent OWUT force option
+      community.openwrt.uci:
+        command: set
+        key: attendedsysupgrade.owut.force
+        value: "0"
+        autocommit: true
+
+    - name: Verify that the disabled force option is persisted
+      ansible.builtin.include_tasks: tasks/force_option.yml
+      vars:
+        firmware_force: "0"
+
+    - name: Install the OWUT test double under another name
+      community.openwrt.copy:
+        src: owut.sh
+        dest: /root/firmware-tool
+        mode: "0755"
+
+    - name: Let an interrupted upgrade wait for its image
+      ansible.builtin.include_tasks: tasks/reset.yml
+      vars:
+        firmware_mode: stalled
+        firmware_installed: 25.12.1
+
+    - name: Start the interrupted upgrade
+      community.openwrt.nohup:
+        command: >-
+          /root/firmware-tool download --version-to 25.12.2
+          --image /tmp/router-firmware-upgrade/firmware.bin
+
+    - name: Wait until the interrupted upgrade runs
+      community.openwrt.command:
+        cmd: grep -q '^download$' /root/owut.calls
+      register: firmware_interrupted
+      until: firmware_interrupted.rc == 0
+      retries: 10
+      delay: 1
+      changed_when: false
+
+    - name: Verify that a second upgrade does not start
+      ansible.builtin.include_tasks: tasks/rejected.yml
+      vars:
+        firmware_case:
+          name: interrupted upgrade still running
+          binary: /root/firmware-tool
+          task: Require that no other upgrade is running
+
+    - name: Stop the interrupted upgrade
+      community.openwrt.command:
+        cmd: kill {{ router_firmware_upgrade_other.stdout_lines | join(' ') }}
+      changed_when: true
+
+    - name: Verify that an unfinished installation is not called failed
+      ansible.builtin.include_tasks: tasks/rejected.yml
+      vars:
+        firmware_case:
+          name: unfinished installation
+          mode: install_stalled
+          poll_attempts: 1
+          message: OWUT may still be flashing the router
+          task: Require a known installation result
+          flashed: true
+
+    - name: Stop the unfinished installation
+      community.openwrt.command:
+        cmd: kill $(pgrep -f '[-]-image /tmp/router-firmware-upgrade/')
+        _uses_shell: true
+      changed_when: true
+
     - name: Add a backup file that does not fit on the boot partition
       community.openwrt.command:
         cmd: |
-          uci set attendedsysupgrade.owut.force=0
-          uci commit attendedsysupgrade
           dd if=/dev/urandom of=/etc/large-file bs=1024 count=3072
           echo /etc/large-file >> /etc/sysupgrade.conf
         _uses_shell: true

@@ -2,3 +2,7 @@
 ---
 # Must be on tmpfs: the reboot is detected by this directory disappearing.
 router_firmware_upgrade_work_dir: /tmp/router-firmware-upgrade
+
+# How often to look for the result of the installation, about every 20
+# seconds while the router is reachable.
+router_firmware_upgrade_poll_attempts: 10

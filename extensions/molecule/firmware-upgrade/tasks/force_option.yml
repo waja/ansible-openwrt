@@ -1,0 +1,12 @@
+# extensions/molecule/firmware-upgrade/tasks/force_option.yml
+---
+- name: Verify the effective, persisted, and staged force option
+  community.openwrt.command:
+    cmd: |
+      set -e
+      test "$(uci get attendedsysupgrade.owut.force)" = {{ firmware_force }}
+      grep -q "option force '{{ firmware_force }}'" \
+        /etc/config/attendedsysupgrade
+      test -z "$(uci changes attendedsysupgrade)"
+    _uses_shell: true
+  changed_when: false

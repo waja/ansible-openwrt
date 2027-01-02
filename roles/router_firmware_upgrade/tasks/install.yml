@@ -5,7 +5,7 @@
   community.openwrt.nohup:
     command: >-
       cd {{ router_firmware_upgrade_work_dir }};
-      {{ router_firmware_upgrade_owut_binary }} install
+      {{ router_firmware_upgrade_owut_binary | quote }} install
       --image {{ router_firmware_upgrade_work_dir }}/firmware.bin
       > install.log 2>&1;
       echo $? > install.rc
@@ -21,7 +21,8 @@
     # as it does after an upgrade with an expanded root partition.
     - name: Follow the installation
       ansible.builtin.include_tasks: wait.yml
-      loop: "{{ range(1, 11) | list }}"
+      loop: >-
+        {{ range(1, router_firmware_upgrade_poll_attempts | int + 1) | list }}
       loop_control:
         loop_var: router_firmware_upgrade_attempt
   rescue:
@@ -34,6 +35,17 @@
           writing. The configuration backup is
           {{ router_firmware_upgrade_backup_file }}. See the recovery
           section of docs/roles/router_firmware_upgrade.md.
+
+# OWUT runs detached and can still flash the image after this failure.
+- name: Require a known installation result
+  ansible.builtin.assert:
+    that:
+      - router_firmware_upgrade_state != 'running'
+    fail_msg: >-
+      The result of the installation is unknown. OWUT may still be flashing
+      the router. Do not cut its power and do not start another upgrade.
+      See {{ router_firmware_upgrade_work_dir }}/install.log on the router.
+      The configuration backup is {{ router_firmware_upgrade_backup_file }}.
 
 - name: Require a reboot into the new firmware
   ansible.builtin.assert:
