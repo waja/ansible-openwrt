@@ -260,9 +260,16 @@
     label: "{{ item.key }}"
   when: item.value.dhcp is defined
 
-- name: Apply configured IPv4 DHCP settings in one UCI transaction
+- name: Stage configured IPv4 DHCP settings
   community.openwrt.uci:
-    autocommit: true
     operations: "{{ router_network_dhcp_operations }}"
+  when: router_network_dhcp_operations | length > 0
+
+# This also commits settings that an interrupted run left staged. A commit in
+# the operations above would leave the committed changes staged.
+- name: Commit configured IPv4 DHCP settings
+  community.openwrt.uci:
+    command: commit
+    config: dhcp
   when: router_network_dhcp_operations | length > 0
   notify: Restart dnsmasq

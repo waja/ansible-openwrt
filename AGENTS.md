@@ -282,11 +282,14 @@ for release versions, image tags, container names, paths, and CI matrix values.
   `vars:` so they are visible and scoped
 - Do not use `command`/`shell` when a module exists.
 - Group related UCI writes by configuration package in one
-  `community.openwrt.uci` task using `operations` and
-  `autocommit: true`. This commits the package once after all operations
-  succeed, rather than leaving staged changes or committing each option
-  separately. The collection dependency must support `operations`.
-- Keep service reloads/restarts in handlers notified by the successful UCI
+  `community.openwrt.uci` task using `operations`, without
+  `autocommit: true`: for `operations`, it commits the staged changes of
+  all packages, including those of someone else. Commit only the own package
+  (`command: commit` with `config`) in the next task, as `router_network`
+  does for DHCP settings. Do not add the commit to `operations`, because
+  the committed changes then stay staged. Other roles still use
+  `autocommit: true`. The collection dependency must support `operations`.
+- Keep service reloads/restarts in handlers notified by the committing UCI
   task; do not use a generic commit handler because handler execution order
   does not guarantee a commit before every service handler.
 - If a configuration option is optional and cannot cleanly be included in
