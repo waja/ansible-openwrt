@@ -12,6 +12,8 @@ platforms:
     # A bind mount that shows only a part of its filesystem.
     volumes:
       - /etc/hostname:/mnt/bind:ro
+      # A UCI configuration that can be read but not committed.
+      - ${MOLECULE_SCENARIO_DIRECTORY}/files/firewall:/mnt/firewall:ro
 provisioner:
   name: ansible
   config_options:

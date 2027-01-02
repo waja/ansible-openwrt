@@ -1,0 +1,89 @@
+# extensions/molecule/default/tasks/verify_firewall_commit.yml
+---
+- name: Stage the firewall settings of an interrupted run
+  ansible.builtin.raw: |
+    uci set firewall.commit_test=zone
+    uci set firewall.commit_test.name=commit_test
+    uci set firewall.commit_test.input=DROP
+  changed_when: false
+
+- name: Apply the settings that are already staged
+  ansible.builtin.include_role:
+    name: router_firewall
+  vars:
+    router_firewall_apply_runtime_changes: false
+    router_firewall_zones:
+      commit_test:
+        input: DROP
+
+- name: Read staged changes and the configuration file
+  ansible.builtin.raw: uci changes firewall && cat /etc/config/firewall
+  register: router_firewall_committed
+  changed_when: false
+
+- name: Verify the settings of the interrupted run are committed
+  ansible.builtin.assert:
+    that:
+      - not router_firewall_apply_result.changed
+      - >-
+        "config zone 'commit_test'" in router_firewall_committed.stdout_lines
+      - "'firewall.commit_test' not in router_firewall_committed.stdout"
+
+- name: Verify a failed commit leaves no staged changes
+  block:
+    # UCI opens the file for writing before it reads the staged changes, so
+    # they are still staged after this failure. The role must discard them.
+    - name: Make the firewall configuration readable but not writable
+      ansible.builtin.raw: |
+        mv /etc/config/firewall /etc/config/firewall.commit-test &&
+          ln -s /mnt/firewall /etc/config/firewall
+      changed_when: false
+
+    - name: Verify a failed commit is reported
+      ansible.builtin.include_tasks: verify_role_rejected.yml
+      vars:
+        rejected_role: router_firewall
+        rejected_task: Report firewall configuration failure
+        router_firewall_apply_runtime_changes: false
+        router_firewall_zones:
+          commit_test:
+            input: ACCEPT
+
+    - name: Read staged changes after the failed commit
+      ansible.builtin.raw: uci changes firewall
+      register: router_firewall_failed_commit
+      changed_when: false
+
+    - name: Verify the changes of the failed commit are discarded
+      ansible.builtin.assert:
+        that: router_firewall_failed_commit.stdout | trim == ''
+        fail_msg: "{{ router_firewall_failed_commit.stdout_lines }}"
+  always:
+    - name: Restore the firewall configuration after the failed commit
+      ansible.builtin.raw: |
+        if [ -e /etc/config/firewall.commit-test ]; then
+          mv /etc/config/firewall.commit-test /etc/config/firewall
+        fi
+      changed_when: false
+
+- name: Stage the zone removal of an interrupted run
+  ansible.builtin.raw: uci delete firewall.commit_test
+  changed_when: false
+
+- name: Remove the zone whose removal is already staged
+  ansible.builtin.include_role:
+    name: router_firewall
+  vars:
+    router_firewall_apply_runtime_changes: false
+    router_firewall_zones:
+      commit_test:
+        state: absent
+
+- name: Read staged changes and the configuration file after the removal
+  ansible.builtin.raw: uci changes firewall && cat /etc/config/firewall
+  register: router_firewall_removal_committed
+  changed_when: false
+
+- name: Verify the removal of the interrupted run is committed
+  ansible.builtin.assert:
+    that: "'commit_test' not in router_firewall_removal_committed.stdout"
