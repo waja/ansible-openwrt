@@ -81,8 +81,10 @@ machine-readable bundle contract, is documented in the
 [state discovery architecture guide](architecture.md). The bundle schema
 is a target format; the current script does not yet generate it.
 
-The [secret handoff design](secret-handoff.md) proposes how selected secret
-values could be transferred to the control host. It is not implemented.
+Discovery never exports secret values for a migration. The separate command
+`scripts/owrt-secret-handoff.py` copies explicitly selected values into an
+encrypted file on the control host; see the
+[secret handoff guide](secret-handoff.md#usage).
 The metadata-only rule for secrets applies to the planned bundle; the raw
 files of the current script, such as `current.show` and `uci.diff`, can
 contain secret values.

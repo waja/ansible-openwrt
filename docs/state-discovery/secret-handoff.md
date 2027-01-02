@@ -1,9 +1,10 @@
-# Secret handoff design
+# Secret handoff
 
-**Status:** design proposal for
-[#205](https://github.com/waja/ansible-openwrt/issues/205). Nothing
-described here is implemented. The issue stays open until the mechanism
-and its tests exist.
+**Status:** `scripts/owrt-secret-handoff.py` implements the export
+([#205](https://github.com/waja/ansible-openwrt/issues/205)). The import
+([#206](https://github.com/waja/ansible-openwrt/issues/206)) does not exist
+yet. The export was tested against an OpenWrt 25.12 container, not against
+a physical router.
 
 The planned discovery bundle records that a setting holds a secret, but
 never its value (see [metadata-only discovery][metadata-only]). The raw
@@ -11,6 +12,35 @@ files of the current discovery script can contain such values; they are
 sensitive evidence and not a means of transfer. A migration to Ansible
 still needs some of the values. This document defines how selected values may
 travel from a router to the control host, and what must protect them.
+
+## Usage
+
+The control host needs Python 3, the OpenSSH client and `ansible-vault`.
+The router's host key must already be in `known_hosts`, and the login must
+work with a key. Create a private directory outside any Git repository,
+then name every setting to export:
+
+```sh
+mkdir -m 700 ~/secret-handoff
+python3 scripts/owrt-secret-handoff.py \
+  --host root@router1.example.net \
+  --vault-id migration@/path/to/vault-password-file \
+  --output ~/secret-handoff/router1.vault \
+  --select wifi-psk:wireless.default_radio0.key \
+  --select 'wireguard-preshared-key:network.@wireguard_wg0[public_key="EXAMPLE="].preshared_key'
+```
+
+- `--select` takes the credential kind and the UCI option; repeat it for
+  each setting. `--help` lists the kinds.
+- Use the second form for sections without a name. Its match value must
+  identify exactly one section and must not be a secret, because it is
+  visible in the process list. A peer's public key is suitable.
+- The command changes nothing on the router and never replaces a file. It
+  stops without a file if anything is unclear, for example if the package
+  has uncommitted changes.
+- Exit status 0 means that the complete file exists. Messages go to
+  standard error and contain no values.
+- Delete the file once its content has been imported and verified.
 
 ## Summary
 
@@ -139,7 +169,7 @@ operator's responsibility.
 
 | Option | Result |
 | --- | --- |
-| Control-host helper: SSH output piped into `ansible-vault` | **Proposed** |
+| Control-host helper: SSH output piped into `ansible-vault` | **Chosen** |
 | Ansible playbook with `no_log` | Rejected: plaintext can reach the disk and debug output |
 | Copy a plaintext file with `scp`, then encrypt | Rejected: plaintext at rest on both systems |
 | Encrypt on the router | Rejected: needs an extra package, and the router already holds the plaintext |
@@ -155,16 +185,7 @@ ciphertext avoids both.
 
 ## Operation
 
-The names below are proposals; the implementation may adjust them.
-
-```sh
-python3 scripts/owrt-secret-handoff.py \
-  --host root@router1.example.net \
-  --vault-id migration@/path/to/vault-password-file \
-  --output /path/outside/the/repository/router1.handoff.vault \
-  --select wifi-psk:wireless.default_radio0.key \
-  --select 'wireguard-preshared-key:network.@wireguard_wg0[public_key="EXAMPLE="].preshared_key'
-```
+This section explains the behavior behind [Usage](#usage).
 
 ### Authorization and selection
 
@@ -208,7 +229,7 @@ The router-side program resolves each selection as follows:
 `MATCH_VALUE` appears in the local process list, and possibly in the shell
 history. It must not be a secret, so the helper refuses a `MATCH_OPTION`
 with a recognized credential name, using the bundle schema's pattern, or
-named `key`. It cannot recognize a secret under any other name; choosing a
+named `key`, with or without a number. It cannot recognize a secret under any other name; choosing a
 non-secret value remains the operator's responsibility. If a section has no
 unique non-secret value, give it a name first.
 
@@ -224,6 +245,7 @@ unique non-secret value, give it a name first.
   ssh -T -o StrictHostKeyChecking=yes -o BatchMode=yes
       -o ControlPath=none -o ClearAllForwardings=yes
       -o ForwardAgent=no -o ForwardX11=no -o PermitLocalCommand=no
+      -o ConnectTimeout=15
       -- [USER@]HOST "ucode -"
   ```
 
@@ -237,8 +259,9 @@ unique non-secret value, give it a name first.
   which would alter line endings.
 - The operator's SSH configuration is trusted. It can still select keys,
   ports and jump hosts.
-- A connection timeout and an overall time limit apply. Exceeding either
-  is a connection failure.
+- The connection must be established within 15 seconds and the complete
+  read must finish within 60 seconds. Each `ansible-vault` call may take
+  two minutes.
 - A new or reinstalled router fails the host key check until the operator
   has verified its key by a separate route.
 
@@ -260,9 +283,11 @@ affected configuration packages:
 
 1. Read the raw content of each configuration file into memory.
 2. Abort if any package has staged changes. UCI would otherwise return
-   the staged value as if it were active.
+   the staged value as if it were active. Also abort if a file in
+   `/var/run/uci` overrides the package, because UCI then ignores the one
+   in `/etc/config`.
 3. Load each package once and resolve all selections from that state.
-4. Check for staged changes again, and compare each file with the content
+4. Repeat the checks from step 2, and compare each file with the content
    from step 1. Abort on any difference.
 
 The comparison happens only in router memory; neither content nor a digest
@@ -286,8 +311,7 @@ configuration during the read.
   keys, unknown fields, wrong types and trailing data abort. A value that
   is not valid UTF-8 can therefore not be transferred; it is never
   repaired.
-- Standard error of `ssh`, `ucode` and `ansible-vault` is captured with a
-  size limit and discarded. The helper reports only which program failed
+- Standard error of `ssh`, `ucode` and `ansible-vault` is discarded. The helper reports only which program failed
   and its exit status. `ucode`, for example, quotes source lines in its
   messages. To diagnose a connection, the operator runs `ssh` directly.
 
@@ -309,9 +333,10 @@ The helper performs these steps in order:
    padded document.
 6. Write and publish the ciphertext as described below.
 
-The helper passes `--encrypt-vault-id` explicitly and removes all
-`ANSIBLE_*` variables from the environment of `ansible-vault`. Otherwise,
-an identity from `ansible.cfg` or a debug setting can change the result.
+The helper passes `--encrypt-vault-id` explicitly, removes all `ANSIBLE_*`
+variables from the environment of `ansible-vault`, and starts it outside
+the current directory, so that an `ansible.cfg` there is ignored.
+Otherwise, another identity or a debug setting can change the result.
 The padding is necessary because the ciphertext size follows the plaintext
 size. An observer of the file can then see only the approximate total size.
 The Vault password must come from a file or a client script; interactive
@@ -494,6 +519,7 @@ over SSH, and Ansible Core 2.22.1. No physical router was used.
 | UCI returned an anonymous section under its generated name, marked as anonymous | Check the marker |
 | Two anonymous peers with the same public key were both returned | Require exactly one match |
 | `uci commit` replaced the configuration file; a cursor loaded before kept the old value, and the file comparison showed the change | One load plus comparison detects concurrent commits |
+| A package file in `/var/run/uci` replaced the one in `/etc/config` | Abort if such a file exists |
 | UCI rejected option and section names with hyphens as a parse error | The selection syntax does not allow them either |
 | `ucode` sent a byte that is not valid UTF-8 unchanged | Decode strictly |
 | `ucode` quoted the source line in an error message | Do not forward remote errors |
@@ -501,9 +527,11 @@ over SSH, and Ansible Core 2.22.1. No physical router was used.
 | `ANSIBLE_DEBUG=1` printed a `no_log` value | Do not rely on `no_log` alone |
 | A local module's input was stored in plaintext in the temporary directory | Do not pass values through modules |
 
-## Tests required for the implementation
+## Tests
 
-All tests use generated dummy values and search every output, log and
+`scripts/tests/test_owrt_secret_handoff.py` covers the following. Set
+`OPENWRT_IMAGE` to an OpenWrt root file system image to include the tests
+that read from a container over SSH. All tests use generated dummy values and search every output, log and
 remaining file for them.
 
 - No selection, no "all" option, and discovery output unchanged by the
