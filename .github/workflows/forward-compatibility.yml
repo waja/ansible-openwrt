@@ -174,6 +174,7 @@ jobs:
               result = "FAIL"
 
           data = {
+              "attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
               "python": os.environ["PYTHON_VERSION"],
               "openwrt": os.environ["OPENWRT_VERSION"],
               "scenario": os.environ["SCENARIO"],
@@ -182,20 +183,23 @@ jobs:
           }
           filename = (
               f"matrix-{data['python']}-{data['openwrt']}-"
-              f"{data['scenario']}.json"
+              f"{data['scenario']}-attempt-{data['attempt']}.json"
           )
           Path("matrix-results", filename).write_text(
               json.dumps(data) + "\n", encoding="utf-8"
           )
           PY
 
+      # Artifact IDs are not chronological, so download-artifact can pick an
+      # older attempt among equal names. Keep the names unique per attempt.
       - name: Upload matrix result
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: >-
             ansible-core-matrix-${{ matrix.python-version }}-
-            ${{ matrix.openwrt_version }}-${{ matrix.scenario }}
+            ${{ matrix.openwrt_version }}-${{ matrix.scenario }}-
+            attempt-${{ github.run_attempt }}
           path: matrix-results/*.json
           if-no-files-found: error
           retention-days: 1
@@ -238,7 +242,10 @@ jobs:
           for path in Path("matrix-results").glob("*.json"):
               data = json.loads(path.read_text(encoding="utf-8"))
               key = (data["python"], data["openwrt"], data["scenario"])
-              results[key] = data
+              # A partial re-run keeps the results of earlier attempts.
+              previous = results.get(key)
+              if not previous or previous["attempt"] < data["attempt"]:
+                  results[key] = data
 
           scenarios = (
               "default", "network-static", "network-dhcp", "firmware-upgrade"
