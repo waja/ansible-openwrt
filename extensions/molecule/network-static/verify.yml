@@ -13,10 +13,13 @@
       ansible.builtin.include_role:
         name: community.openwrt.init
 
-    - name: Replace all network devices with devices not made by the role
+    - name: Replace the network devices and interfaces made by converge.yml
       ansible.builtin.raw: |
         set -e
         while uci -q delete network.@device[0]; do :; done
+        for interface in guest uplink trunk; do
+          uci -q delete "network.$interface" || true
+        done
         uci -q batch << 'EOF'
         add network device
         set network.@device[-1].name='br-lan'
@@ -1575,3 +1578,6 @@
     - name: Discard the firewall change
       ansible.builtin.raw: uci revert firewall
       changed_when: false
+
+    - name: Verify interface devices and protocols
+      ansible.builtin.include_tasks: tasks/verify_interfaces.yml

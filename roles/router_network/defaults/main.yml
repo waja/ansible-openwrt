@@ -1,12 +1,15 @@
 # roles/router_network/defaults/main.yml
 ---
-# Interface addressing mode applied to every configured network interface.
+# Protocol of each configured network interface without its own proto.
 # Supported values are "dhcp" and "static".
 router_network_interface_mode: dhcp
 
-# Existing OpenWrt network interface sections to manage.
-# In static mode, each section needs ipaddr and netmask.
-# Optional static settings are gateway and dns (a list of DNS servers).
+# OpenWrt network interface sections to manage.
+# proto: "dhcp", "static", or "none" (default: router_network_interface_mode)
+# device: bridge, VLAN device, or port. Creates the interface if it is
+#   missing. Omit it to keep the device of an existing interface.
+# With proto static, each section needs ipaddr and netmask. Optional static
+# settings are gateway and dns (a list of DNS servers).
 router_network_interfaces: {}
 
 # Bridges and 802.1Q VLAN devices to create, update, or (with state: absent)

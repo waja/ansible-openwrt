@@ -1,0 +1,113 @@
+# roles/router_network/tasks/validate_interfaces.yml
+#
+# Validate the interface settings and resolve the protocol of each interface.
+---
+- name: Validate network interface container and default protocol
+  ansible.builtin.assert:
+    that:
+      - router_network_interface_mode in ['dhcp', 'static']
+      - router_network_interfaces is mapping
+    fail_msg: >-
+      router_network_interface_mode must be 'dhcp' or 'static', and
+      router_network_interfaces must be a mapping of interface sections
+      to manage.
+
+- name: Validate network interface protocol, device, and DHCP settings
+  ansible.builtin.assert:
+    that:
+      - item.value is mapping
+      - >-
+        item.value.proto is not defined or
+        item.value.proto in ['dhcp', 'static', 'none']
+      - >-
+        item.value.device is not defined or
+        (item.value.device is string and
+         item.value.device is match('^[!-.0-9;-~]{1,15}\Z') and
+         item.key is match('^[A-Za-z0-9_]+\Z'))
+      - >-
+        item.value.dhcp is not defined or
+        (item.value.dhcp is mapping and
+         item.value.dhcp.enabled is defined and
+         item.value.dhcp.enabled is boolean)
+    fail_msg: >-
+      Interface '{{ item.key }}' must be a mapping. Its optional proto is
+      'dhcp', 'static', or 'none'. Its optional device is a name of 1 to 15
+      ASCII characters without whitespace, slashes, or colons, and requires
+      an interface name of letters, digits, and underscores. Its optional
+      dhcp setting must be a mapping with a boolean enabled value.
+  loop: "{{ router_network_interfaces | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Resolve the protocol of each network interface
+  ansible.builtin.set_fact:
+    router_network_configured_interfaces: >-
+      {%- set interfaces = [] -%}
+      {%- for interface in router_network_interfaces | dict2items -%}
+      {%- set _ = interfaces.append({
+        'key': interface.key,
+        'value': {'proto': router_network_interface_mode}
+                 | combine(interface.value)
+      }) -%}
+      {%- endfor -%}
+      {{ interfaces }}
+  changed_when: false
+
+- name: Validate that no interface uses a device to be removed
+  ansible.builtin.assert:
+    that:
+      - >-
+        item.value.device not in
+        (router_network_absent_devices | map(attribute='name') | list)
+    fail_msg: >-
+      Interface '{{ item.key }}' uses device '{{ item.value.device }}', which
+      is declared with state 'absent'.
+  loop: >-
+    {{ router_network_configured_interfaces
+       | selectattr('value.device', 'defined') | list }}
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Validate static interface settings
+  ansible.builtin.assert:
+    that:
+      - item.value.ipaddr is defined
+      - item.value.netmask is defined
+      - >-
+        item.value.ipaddr is string and
+        (item.value.ipaddr | ansible.utils.ipv4('address')) == item.value.ipaddr
+      - >-
+        item.value.netmask is string and
+        (item.value.netmask | ansible.utils.ipv4) == item.value.netmask
+      - >-
+        (('0.0.0.0/' ~ item.value.netmask)
+         | ansible.utils.ipaddr('prefix')) is not false
+      - >-
+        item.value.gateway is not defined or
+        (item.value.gateway is string and
+         (item.value.gateway | ansible.utils.ipv4('address'))
+        == item.value.gateway)
+      - >-
+        item.value.dns is not defined or
+        (item.value.dns is sequence and item.value.dns is not string)
+    fail_msg: >-
+      Static interface '{{ item.key }}' needs a valid IPv4 ipaddr and
+      contiguous IPv4 netmask. Optional gateway must be an IPv4 address and
+      dns must be a list of IPv4 DNS server addresses.
+  loop: >-
+    {{ router_network_configured_interfaces
+       | selectattr('value.proto', 'equalto', 'static') | list }}
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Validate static DNS server addresses
+  ansible.builtin.assert:
+    that:
+      - item is string
+      - (item | ansible.utils.ipv4('address')) == item
+    fail_msg: "Invalid IPv4 DNS server address: {{ item }}"
+  loop: >-
+    {{ router_network_configured_interfaces
+       | selectattr('value.proto', 'equalto', 'static')
+       | map(attribute='value.dns', default=[])
+       | flatten }}

@@ -1,8 +1,16 @@
 # roles/router_network/tasks/prepare_devices.yml
 #
-# Compare declared bridges and 802.1Q devices with the existing UCI device
-# sections and build the operations for the shared network transaction.
+# Compare declared bridges, 802.1Q devices, and interface devices with the
+# existing UCI sections and build the operations for the shared network
+# transaction.
 ---
+- name: Collect the interfaces that get a device
+  ansible.builtin.set_fact:
+    router_network_bound_interfaces: >-
+      {{ router_network_configured_interfaces
+         | selectattr('value.device', 'defined') | list }}
+  changed_when: false
+
 # One slash-separated line per section: name/type/ports/ifname/vid. netifd
 # uses VLAN ID 1 if vid is missing.
 - name: Read existing UCI network devices
@@ -23,11 +31,13 @@
   register: router_network_uci_devices
   check_mode: false
   changed_when: false
-  when: router_network_devices | length > 0
+  when: >-
+    (router_network_devices + router_network_bound_interfaces) | length > 0
 
-# One line per interface: device/bridge ports. Like netifd, skip disabled
-# interfaces and use ifname only without device. Interfaces of the legacy type
-# bridge list their ports in ports or, without that option, in ifname.
+# One line per interface: section/device/bridge ports. Like netifd, skip
+# disabled interfaces and use ifname only without device. Interfaces of the
+# legacy type bridge list their ports in ports or, without that option, in
+# ifname.
 - name: Read devices used by existing UCI network interfaces
   community.openwrt.command:
     cmd: |
@@ -36,19 +46,24 @@
         interface="network.@interface[$i]"
         i=$((i + 1))
         [ "$(uci -q get "$interface.disabled")" != 1 ] || continue
+        section=$(uci show "$interface")
+        section=${section%%=interface*}
+        section=${section#network.}
         device=$(uci -q get "$interface.device")
         ports=$(uci -q get "$interface.ports" || uci -q get "$interface.ifname")
         if [ "$(uci -q get "$interface.type")" = bridge ]; then
-          printf '%s/%s\n' "$device" "$ports"
+          printf '%s/%s/%s\n' "$section" "$device" "$ports"
         else
-          printf '%s/\n' "${device:-$(uci -q get "$interface.ifname")}"
+          device=${device:-$(uci -q get "$interface.ifname")}
+          printf '%s/%s/\n' "$section" "$device"
         fi
       done
     _uses_shell: true
   register: router_network_uci_interface_devices
   check_mode: false
   changed_when: false
-  when: router_network_devices | length > 0
+  when: >-
+    (router_network_devices + router_network_bound_interfaces) | length > 0
 
 # netifd reads the ports of a bridge from ifname if ports is missing.
 - name: Parse existing UCI network devices
@@ -67,6 +82,24 @@
       }) -%}
       {%- endfor -%}
       {{ devices }}
+  changed_when: false
+
+# Interfaces that get a device in this run no longer use the previous one.
+- name: Parse devices of interfaces that keep their device
+  ansible.builtin.set_fact:
+    router_network_kept_interface_devices: >-
+      {{ router_network_kept_interfaces | map(attribute=1)
+         | map('split') | flatten }}
+    router_network_kept_interface_ports: >-
+      {{ router_network_kept_interfaces | map(attribute=2)
+         | map('split') | flatten }}
+  vars:
+    router_network_kept_interfaces: >-
+      {{ router_network_uci_interface_devices.stdout_lines | default([])
+         | map('split', '/')
+         | rejectattr(0, 'in', router_network_bound_interfaces
+                               | map(attribute='key') | list)
+         | list }}
   changed_when: false
 
 - name: Reject ambiguous or conflicting existing network devices
@@ -122,11 +155,8 @@
           | selectattr('type', 'equalto', 'bridge')
           | rejectattr('name', 'in', router_network_replaced_bridges)
           | map(attribute='ports') | flatten)
-         + router_network_interface_bridge_ports }}
+         + router_network_kept_interface_ports }}
   vars:
-    router_network_interface_bridge_ports: >-
-      {{ router_network_uci_interface_devices.stdout_lines | default([])
-         | map('split', '/') | map('last') | map('split') | flatten }}
     router_network_replaced_bridges: >-
       {{ (router_network_absent_devices
           + (router_network_configured_devices
@@ -162,7 +192,8 @@
 # A port, parent, or interface device such as lan.10 without its own device
 # section is VLAN 10 on lan, and lan.10.20 is VLAN 20 on top of that, even if
 # lan.10 has its own section. Names such as wlan0.sta1 are not VLANs. The
-# kernel allows each VLAN ID only once per parent.
+# kernel allows each VLAN ID only once per parent. The user '/' stands for
+# the interfaces that get a device in this run.
 - name: Build the effective 802.1Q device configuration
   ansible.builtin.set_fact:
     router_network_effective_vlan_devices: >-
@@ -176,14 +207,15 @@
   vars:
     router_network_declared_device_names: >-
       {{ router_network_devices | map(attribute='name') | list }}
-    router_network_interface_devices: >-
-      {{ (router_network_uci_interface_devices.stdout | default(''))
-         | replace('/', ' ') | split }}
     router_network_implicit_vlan_devices: >-
       {%- set devices = [] -%}
       {%- for user, used in (router_network_device_dependencies.items()
                              | list)
-                            + [('', router_network_interface_devices)] -%}
+                            + [('', router_network_kept_interface_devices
+                                    + router_network_kept_interface_ports),
+                               ('/', router_network_bound_interfaces
+                                     | map(attribute='value.device')
+                                     | list)] -%}
       {%- for name in used
                       | difference(router_network_device_dependencies)
                       | select('search', '[.]') -%}
@@ -222,11 +254,12 @@
       reconfigure the other device as well.
   vars:
     router_network_checked_users: >-
-      {{ ((router_network_configured_devices
-           | selectattr('type', 'equalto', '8021q') | list)
-          + (router_network_configured_devices
-             | selectattr('ports', 'defined') | list))
-         | map(attribute='name') | list }}
+      {{ ['/']
+         + (((router_network_configured_devices
+              | selectattr('type', 'equalto', '8021q') | list)
+             + (router_network_configured_devices
+                | selectattr('ports', 'defined') | list))
+            | map(attribute='name') | list) }}
   loop: >-
     {{ (router_network_present_devices
         | selectattr('type', 'equalto', '8021q') | list)
@@ -293,13 +326,18 @@
       - item.name not in router_network_required_devices
     fail_msg: >-
       Network device '{{ item.name }}' is declared with state 'absent', but
-      a bridge or VLAN device still uses it as its port or parent. Remove or
-      reconfigure that device in the same run.
+      a bridge, VLAN device, or interface still uses it. Remove or
+      reconfigure the other device, or give the interface another device, in
+      the same run.
   vars:
     router_network_required_devices: >-
       {%- set required = [] -%}
-      {%- for device in router_network_device_dependencies.values()
-                        | flatten -%}
+      {%- for device in (router_network_device_dependencies.values()
+                         | flatten)
+                        + router_network_kept_interface_devices
+                        + router_network_kept_interface_ports
+                        + (router_network_bound_interfaces
+                           | map(attribute='value.device') | list) -%}
       {%- set _ = required.append(device) -%}
       {%- if '.' in device
              and device not in router_network_device_dependencies -%}
