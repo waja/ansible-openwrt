@@ -439,6 +439,7 @@ Always select dynamically via the fact set by
   `files/owut.sh`, which simulates a reboot by deleting the role's working
   directory. Keep its messages in line with the OWUT output that
   `router_firmware_upgrade` evaluates.
+  `files/apk.sh` wraps `apk` and simulates only the installation of `owut`.
 - Image tag: `openwrt/rootfs:x86_64-openwrt-${OPENWRT_VERSION}`
 - Inventory variables for all hosts:
   - `ansible_connection: docker`

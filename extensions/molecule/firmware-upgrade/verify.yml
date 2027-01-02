@@ -41,6 +41,11 @@
             firmware_backups.files | map(attribute='mode') | unique
             == ['0600']
 
+    - name: Remove OWUT from its default path
+      community.openwrt.file:
+        path: /usr/bin/owut
+        state: absent
+
     - name: Verify upgrades that must stop
       ansible.builtin.include_tasks: tasks/rejected.yml
       loop:
@@ -65,7 +70,7 @@
         - name: older target
           version: 25.12.0
           task: Reject firmware downgrades
-        - name: missing OWUT
+        - name: missing OWUT at a custom path
           binary: /root/missing
           task: Require the OWUT executable
         - name: failed OWUT check
@@ -125,6 +130,57 @@
         router_firmware_upgrade_owut_binary: /root/owut
         router_firmware_upgrade_removed_packages:
           - owut
+
+    - name: Reset the simulated router before the test without OWUT
+      ansible.builtin.include_tasks: tasks/reset.yml
+      vars:
+        firmware_mode: success
+        firmware_installed: 25.12.1
+
+    - name: Request an upgrade in check mode without OWUT
+      ansible.builtin.command:
+        argv:
+          - ansible-playbook
+          - --check
+          - --inventory
+          - "{{ lookup('ansible.builtin.env', 'MOLECULE_INVENTORY_FILE') }}"
+          - --extra-vars
+          - "{{ firmware_check_mode_vars | to_json }}"
+          - "{{ playbook_dir }}/check_mode.yml"
+      vars:
+        firmware_check_mode_vars:
+          router_firmware_upgrade_version: 25.12.2
+          router_firmware_upgrade_backup_dir: "{{ firmware_backup_dir }}"
+          firmware_owut_missing: true
+      changed_when: false
+      delegate_to: localhost
+
+    # This also covers the case with a custom path above.
+    - name: Check that OWUT was not installed
+      community.openwrt.command:
+        cmd: test ! -e /usr/bin/owut
+      changed_when: false
+
+    - name: Upgrade a router without OWUT
+      ansible.builtin.include_role:
+        name: router_firmware_upgrade
+      vars:
+        router_firmware_upgrade_enabled: true
+        router_firmware_upgrade_version: 25.12.2
+        router_firmware_upgrade_backup_dir: "{{ firmware_backup_dir }}"
+
+    - name: Read the OWUT calls of the upgrade
+      community.openwrt.command:
+        cmd: cat /root/owut.calls
+      register: firmware_calls
+      changed_when: false
+
+    - name: Verify that OWUT was installed and used
+      ansible.builtin.assert:
+        that:
+          - router_firmware_upgrade_owut_install is changed
+          - >-
+            firmware_calls.stdout_lines == ['check', 'download', 'install']
 
     - name: Configure a persistent OWUT force option
       community.openwrt.command:

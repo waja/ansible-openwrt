@@ -7,15 +7,25 @@
       router_firmware_upgrade_enabled is false.
   when: not (router_firmware_upgrade_enabled | bool)
 
-- name: Check whether the requested upgrade is safe
+- name: Check the request and the installed release
   ansible.builtin.include_tasks: preflight.yml
   when: router_firmware_upgrade_enabled | bool
+
+- name: Make sure that OWUT is available
+  ansible.builtin.include_tasks: owut.yml
+  when: router_firmware_upgrade_enabled | bool
+
+- name: Check whether the requested upgrade is safe
+  ansible.builtin.include_tasks: check.yml
+  when:
+    - router_firmware_upgrade_enabled | bool
+    - not (router_firmware_upgrade_owut_pending | bool)
 
 - name: Upgrade the firmware
   when:
     - router_firmware_upgrade_enabled | bool
-    - router_firmware_upgrade_required | bool
     - not ansible_check_mode
+    - router_firmware_upgrade_required | bool
   block:
     - name: Back up the router configuration
       ansible.builtin.include_tasks: backup.yml

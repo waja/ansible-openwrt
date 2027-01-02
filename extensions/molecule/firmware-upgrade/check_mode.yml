@@ -11,3 +11,10 @@
         name: router_firmware_upgrade
       vars:
         router_firmware_upgrade_enabled: true
+
+    - name: Verify whether the role noticed that OWUT is missing
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_firmware_upgrade_owut_pending | bool
+            == (firmware_owut_missing | default(false) | bool)

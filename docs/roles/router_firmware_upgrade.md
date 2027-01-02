@@ -15,10 +15,8 @@ of `playbooks/site.yml`.
 
 ## Prerequisites
 
-- The `owut` package is installed, for example through
-  `router_packages_list`.
-- The router can reach its Attended Sysupgrade server and the OpenWrt
-  download server.
+- The router can reach its Attended Sysupgrade server, the OpenWrt
+  download server, and its package feeds.
 - The control node does not depend on the router it upgrades for anything
   except the connection to that router.
 
@@ -39,6 +37,11 @@ Check mode runs the read-only preflight, including `owut check`; it does
 not create a backup, build or download an image, or start an installation.
 Then run the same command without `--check`.
 
+The role installs the `owut` package if `/usr/bin/owut` is missing. Check
+mode does not install it, and without OWUT it cannot check the requested
+release. To review the check result before the upgrade, install `owut`
+beforehand, for example through `router_packages_list`.
+
 Pass `router_firmware_upgrade_enabled` on the command line only. In the
 inventory it would turn every later run of the playbook into an upgrade.
 
@@ -47,7 +50,7 @@ inventory it would turn every later run of the playbook into an upgrade.
 | `router_firmware_upgrade_enabled` | `false` | Allow the upgrade |
 | `router_firmware_upgrade_version` | empty | Exact stable release, such as `25.12.7` |
 | `router_firmware_upgrade_backup_dir` | empty | Absolute directory for backups on the control node |
-| `router_firmware_upgrade_owut_binary` | `router_owut_binary` or `/usr/bin/owut` | Path to the OWUT executable |
+| `router_firmware_upgrade_owut_binary` | `router_owut_binary` or `/usr/bin/owut` | Path to the OWUT executable; the role installs OWUT only for the default path |
 | `router_firmware_upgrade_removed_packages` | `[]` | Installed packages that the new image may lack |
 | `router_firmware_upgrade_reconnect_timeout` | `900` | Seconds to wait for the router each time it reboots |
 
@@ -62,21 +65,22 @@ the role reports that no upgrade is required.
 
 1. It rejects branch names, snapshots, release candidates, older releases,
    and installed systems other than OpenWrt 25.12 or newer.
-2. It runs `owut check` for the requested release and stops on errors,
+2. It installs the `owut` package if OWUT is missing at its default path.
+3. It runs `owut check` for the requested release and stops on errors,
    package downgrades, or unknown results. It never uses `--force`, and it
    rejects the options `force` and `device` in the `owut` section of
    `/etc/config/attendedsysupgrade`. Other options there still apply.
-3. It creates a configuration backup, copies it to the control node, and
+4. It creates a configuration backup, copies it to the control node, and
    compares the checksums. If the router has a mounted `/boot` partition,
    the backup must fit there, because `sysupgrade` does not check this.
-4. It has OWUT build and download the image. OWUT verifies the checksum
+5. It has OWUT build and download the image. OWUT verifies the checksum
    and lets `sysupgrade` test whether the image fits the device. The image
    manifest must name the requested release and contain all explicitly
    installed packages, except those listed in
    `router_firmware_upgrade_removed_packages`. Dependencies may change.
-5. It installs the image and waits for the router, also if it reboots more
+6. It installs the image and waits for the router, also if it reboots more
    than once.
-6. It verifies the release, the revision, and that every package in the
+7. It verifies the release, the revision, and that every package in the
    image manifest is installed in exactly the listed version. It also
    compares the hostname before and after the upgrade as a basic signal
    that the configuration backup was restored.
@@ -87,7 +91,7 @@ other settings were restored correctly. Review critical settings and test
 connectivity and services after the upgrade. Keep the saved backup until
 the router has been checked.
 
-Nothing is flashed if one of the steps 1 to 4 fails.
+Nothing is flashed if one of the steps 1 to 5 fails.
 
 ## What is kept
 
