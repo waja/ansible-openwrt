@@ -2211,6 +2211,9 @@
             dest_ip: 192.0.2.50
             target: DNAT
 
+    - name: Verify commits of the firewall role
+      ansible.builtin.include_tasks: tasks/verify_firewall_commit.yml
+
     - name: Verify global firewall default semantics
       ansible.builtin.include_tasks: tasks/verify_firewall_defaults.yml
 

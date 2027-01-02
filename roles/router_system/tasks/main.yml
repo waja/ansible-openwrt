@@ -6,9 +6,8 @@
 
 - name: Configure router system settings while holding the lock
   block:
-    - name: Configure system settings in one UCI transaction
+    - name: Stage system settings
       community.openwrt.uci:
-        autocommit: true
         operations:
           - command: set
             key: system.@system[0].hostname
@@ -34,11 +33,17 @@
           - command: set
             key: system.@system[0].cronloglevel
             value: "{{ router_system_cronloglevel }}"
+
+    # Every commit in this role also picks up settings of the same package
+    # that an interrupted run left staged, so no commit has a condition.
+    - name: Commit system settings
+      community.openwrt.uci:
+        command: commit
+        config: system
       notify: Apply router system configuration
 
-    - name: Configure attended sysupgrade settings in one UCI transaction
+    - name: Stage attended sysupgrade settings
       community.openwrt.uci:
-        autocommit: true
         operations:
           - command: set
             key: attendedsysupgrade.client.auto_search
@@ -49,6 +54,11 @@
           - command: set
             key: attendedsysupgrade.client.upgrade_packages
             value: "{{ router_system_asu_upgrade_packages }}"
+
+    - name: Commit attended sysupgrade settings
+      community.openwrt.uci:
+        command: commit
+        config: attendedsysupgrade
 
     - name: Configure remote syslog server
       community.openwrt.uci:
@@ -138,11 +148,15 @@
       loop: "{{ router_system_dropbear_extra_ports | map('int') | list }}"
       changed_when: false
 
-    - name: Apply Dropbear listener changes in one UCI transaction
+    - name: Stage Dropbear listener changes
       community.openwrt.uci:
-        autocommit: true
         operations: "{{ router_system_dropbear_operations }}"
       when: router_system_dropbear_operations | length > 0
+
+    - name: Commit Dropbear listener changes
+      community.openwrt.uci:
+        command: commit
+        config: dropbear
       notify: Restart Dropbear
 
     - name: Apply notified configuration handlers before releasing the lock

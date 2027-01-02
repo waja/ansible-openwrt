@@ -27,6 +27,12 @@
           Reject unsupported layouts when root expansion is requested
         router_storage_expand_root: true
 
+    - name: Stage a change of a package that no role manages
+      ansible.builtin.raw: |
+        echo "config test 'test'" > /etc/config/molecule_staged &&
+          uci set molecule_staged.test.value='staged'
+      changed_when: false
+
     - name: Apply router system role
       ansible.builtin.include_role:
         name: router_system
@@ -260,6 +266,27 @@
         }
       changed_when: false
 
+    # Before packages are installed: their scripts commit all packages.
+    - name: Read staged changes after system and firewall roles
+      ansible.builtin.raw: |
+        uci changes
+        cat /etc/config/molecule_staged
+      register: molecule_staged_changes
+      changed_when: false
+
+    # Changes of the packages that the roles manage must not stay staged.
+    - name: Verify only the unrelated change is still staged and not written
+      ansible.builtin.assert:
+        that: >-
+          molecule_staged_changes.stdout_lines
+          == ["molecule_staged.test.value='staged'", "config test 'test'"]
+        fail_msg: "{{ molecule_staged_changes.stdout_lines }}"
+
+    - name: Discard the unrelated staged change
+      ansible.builtin.raw: |
+        uci revert molecule_staged && rm /etc/config/molecule_staged
+      changed_when: false
+
     - name: Validate generated firewall rules with fw4
       ansible.builtin.raw: fw4 print
       register: router_firewall_ruleset
@@ -310,6 +337,12 @@
         key: snmpd.@system[0].sysName
         value: molecule-lab-preserved
         autocommit: true
+
+    - name: Stage another change of a package that no role manages
+      ansible.builtin.raw: |
+        echo "config test 'test'" > /etc/config/molecule_staged &&
+          uci set molecule_staged.test.value='staged'
+      changed_when: false
 
     - name: Apply the SNMP daemon role
       ansible.builtin.include_role:
@@ -616,6 +649,26 @@
             state: absent
     # The unprivileged Docker image has no /dev/net/tun, so it cannot
     # run tailscaled. Verify the installed package files instead.
+    - name: Read staged changes after SNMP, LibreNMS, and Tailscale roles
+      ansible.builtin.raw: |
+        uci changes
+        cat /etc/config/molecule_staged
+      register: molecule_staged_changes
+      changed_when: false
+
+    # Changes of the packages that the roles manage must not stay staged.
+    - name: Verify only the unrelated change is still staged and not written
+      ansible.builtin.assert:
+        that: >-
+          molecule_staged_changes.stdout_lines
+          == ["molecule_staged.test.value='staged'", "config test 'test'"]
+        fail_msg: "{{ molecule_staged_changes.stdout_lines }}"
+
+    - name: Discard the unrelated staged change
+      ansible.builtin.raw: |
+        uci revert molecule_staged && rm /etc/config/molecule_staged
+      changed_when: false
+
     - name: Verify Tailscale package files are installed
       ansible.builtin.raw: |
         test -x /etc/init.d/tailscale || exit 1

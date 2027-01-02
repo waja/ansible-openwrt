@@ -694,13 +694,19 @@
   changed_when: false
 
 - name: Apply firewall configuration in one UCI transaction
-  when: router_firewall_operations | length > 0
   block:
-    - name: Apply staged firewall configuration and commit once
+    - name: Stage firewall configuration
       community.openwrt.uci:
-        autocommit: true
         operations: "{{ router_firewall_operations }}"
+      when: router_firewall_operations | length > 0
       register: router_firewall_apply_result
+
+    # Always commit: an interrupted run can leave settings staged. A staged
+    # removal needs no further operation, because its section is already gone.
+    - name: Commit firewall configuration
+      community.openwrt.uci:
+        command: commit
+        config: firewall
       notify: Reload firewall
   rescue:
     - name: Discard uncommitted firewall UCI changes after an error

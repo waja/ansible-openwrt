@@ -290,10 +290,12 @@ for release versions, image tags, container names, paths, and CI matrix values.
   `community.openwrt.uci` task using `operations`, without
   `autocommit: true`: for `operations`, it commits the staged changes of
   all packages, including those of someone else. Commit only the own package
-  (`command: commit` with `config`) in the next task, as `router_network`
-  does for DHCP settings. Do not add the commit to `operations`, because
-  the committed changes then stay staged. Other roles still use
-  `autocommit: true`. The collection dependency must support `operations`.
+  (`command: commit` with `config`) in the next task and notify the handler
+  there. Do not add the commit to `operations`, because the committed
+  changes then stay staged. Run the commit without a condition, even if
+  there is nothing to stage, so that it picks up settings an interrupted
+  run left staged. It also writes changes of the same package that someone
+  else staged. The collection dependency must support `operations`.
 - Keep service reloads/restarts in handlers notified by the committing UCI
   task; do not use a generic commit handler because handler execution order
   does not guarantee a commit before every service handler.
