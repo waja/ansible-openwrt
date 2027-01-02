@@ -11,7 +11,7 @@
       Set router_snmpd_community to a non-empty value other than 'public'
       when router_snmpd_enabled is true.
 
-- name: Replace the default SNMP communities
+- name: Stage replacements for the default SNMP communities
   community.openwrt.uci:
     operations:
       - command: set
@@ -20,6 +20,10 @@
       - command: set
         key: snmpd.public6.community
         value: "{{ router_snmpd_community }}"
-    autocommit: true
   no_log: true
+
+- name: Commit the SNMP communities
+  community.openwrt.uci:
+    command: commit
+    config: snmpd
   notify: Restart SNMP daemon

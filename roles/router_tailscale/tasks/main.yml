@@ -48,9 +48,8 @@
 - name: Apply pending handlers before Tailscale daemon configuration
   ansible.builtin.meta: flush_handlers
 
-- name: Configure Tailscale daemon settings in one UCI transaction
+- name: Stage Tailscale daemon settings
   community.openwrt.uci:
-    autocommit: true
     operations:
       - command: set
         key: tailscale.settings.port
@@ -61,7 +60,11 @@
       - command: set
         key: tailscale.settings.fw_mode
         value: "{{ router_tailscale_fw_mode }}"
-  register: router_tailscale_uci_result
+
+- name: Commit Tailscale daemon settings
+  community.openwrt.uci:
+    command: commit
+    config: tailscale
   notify: Restart Tailscale daemon
 
 - name: Apply Tailscale daemon configuration before using its CLI

@@ -363,9 +363,13 @@
     label: "{{ item.name }}"
   changed_when: false
 
-- name: Apply LibreNMS SNMP extend configuration
+- name: Stage LibreNMS SNMP extend configuration
   community.openwrt.uci:
     operations: "{{ router_librenms_uci_operations }}"
-    autocommit: true
   when: router_librenms_uci_operations | length > 0
+
+- name: Commit LibreNMS SNMP extend configuration
+  community.openwrt.uci:
+    command: commit
+    config: snmpd
   notify: Restart SNMP daemon
