@@ -1,0 +1,30 @@
+# roles/router_firmware_upgrade/tasks/main.yml
+---
+- name: Report that no firmware upgrade was requested
+  ansible.builtin.debug:
+    msg: >-
+      No firmware upgrade was performed because
+      router_firmware_upgrade_enabled is false.
+  when: not (router_firmware_upgrade_enabled | bool)
+
+- name: Check whether the requested upgrade is safe
+  ansible.builtin.include_tasks: preflight.yml
+  when: router_firmware_upgrade_enabled | bool
+
+- name: Upgrade the firmware
+  when:
+    - router_firmware_upgrade_enabled | bool
+    - router_firmware_upgrade_required | bool
+    - not ansible_check_mode
+  block:
+    - name: Back up the router configuration
+      ansible.builtin.include_tasks: backup.yml
+
+    - name: Build and download the firmware image
+      ansible.builtin.include_tasks: download.yml
+
+    - name: Install the firmware image
+      ansible.builtin.include_tasks: install.yml
+
+    - name: Verify the upgraded router
+      ansible.builtin.include_tasks: verify.yml

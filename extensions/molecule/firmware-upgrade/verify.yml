@@ -1,0 +1,162 @@
+# extensions/molecule/firmware-upgrade/verify.yml
+---
+- name: Verify backups and rejected firmware upgrades
+  hosts: all
+  gather_facts: false
+  vars:
+    firmware_backup_dir: >-
+      {{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY')
+      }}/firmware-backups
+    firmware_target_task: >-
+      Require an explicit target release and backup directory
+    firmware_verify_task: >-
+      Require the requested firmware and basic restoration signal
+    firmware_release_task: Require a supported installed release
+    firmware_check_task: >-
+      Require a successful OWUT check for the requested release
+  tasks:
+    - name: Find the backups on the control node
+      ansible.builtin.find:
+        paths: "{{ firmware_backup_dir }}"
+        patterns: "*-25.12.1-*.tar.gz"
+      register: firmware_backups
+      delegate_to: localhost
+
+    - name: Read the newest backup
+      ansible.builtin.command:
+        argv:
+          - tar
+          - -tzf
+          - "{{ (firmware_backups.files | sort(attribute='mtime')
+            | last).path }}"
+      register: firmware_backup_files
+      changed_when: false
+      delegate_to: localhost
+
+    - name: Verify that the backup is complete and private
+      ansible.builtin.assert:
+        that:
+          - "'etc/config/network' in firmware_backup_files.stdout_lines"
+          - >-
+            firmware_backups.files | map(attribute='mode') | unique
+            == ['0600']
+
+    - name: Verify upgrades that must stop
+      ansible.builtin.include_tasks: tasks/rejected.yml
+      loop:
+        - name: missing target
+          version: ""
+          task: "{{ firmware_target_task }}"
+        - name: branch instead of a release
+          version: "25.12"
+          task: "{{ firmware_target_task }}"
+        - name: release candidate
+          version: 25.12.2-rc1
+          task: "{{ firmware_target_task }}"
+        - name: relative backup directory
+          backup_dir: backups
+          task: "{{ firmware_target_task }}"
+        - name: unsupported installed release
+          installed: 24.10.5
+          task: "{{ firmware_release_task }}"
+        - name: installed snapshot
+          installed: 25.12-SNAPSHOT
+          task: "{{ firmware_release_task }}"
+        - name: older target
+          version: 25.12.0
+          task: Reject firmware downgrades
+        - name: missing OWUT
+          binary: /root/missing
+          task: Require the OWUT executable
+        - name: failed OWUT check
+          mode: check_error
+          task: "{{ firmware_check_task }}"
+        - name: package downgrades
+          mode: package_downgrade
+          task: "{{ firmware_check_task }}"
+        - name: failed image build
+          mode: download_error
+          task: Build, download, and verify the firmware image with OWUT
+        - name: image of another release
+          mode: wrong_image
+          task: Require an image of the requested release
+        - name: failed installation
+          mode: install_error
+          task: Require a reboot into the new firmware
+          flashed: true
+        - name: reboot into the old firmware
+          mode: old_firmware
+          task: "{{ firmware_verify_task }}"
+          flashed: true
+        - name: requested package missing from the image
+          mode: dropped_packages
+          task: Require all explicitly installed packages in the image
+        - name: missing package update
+          mode: wrong_package
+          task: "{{ firmware_verify_task }}"
+          flashed: true
+        - name: missing update of a library with an ABI version
+          mode: wrong_library
+          task: "{{ firmware_verify_task }}"
+          flashed: true
+        - name: package of the image missing after the upgrade
+          mode: missing_package
+          task: "{{ firmware_verify_task }}"
+          flashed: true
+          problem: package new-dependency is missing instead of 1-r1
+      loop_control:
+        loop_var: firmware_case
+        label: "{{ firmware_case.name }}"
+
+    # The dependency libubox is also missing from this image.
+    - name: Simulate an image with accepted package removals
+      ansible.builtin.include_tasks: tasks/reset.yml
+      vars:
+        firmware_mode: dropped_packages
+        firmware_installed: 25.12.1
+
+    - name: Verify that accepted removals and dropped dependencies pass
+      ansible.builtin.include_role:
+        name: router_firmware_upgrade
+      vars:
+        router_firmware_upgrade_enabled: true
+        router_firmware_upgrade_version: 25.12.2
+        router_firmware_upgrade_backup_dir: "{{ firmware_backup_dir }}"
+        router_firmware_upgrade_owut_binary: /root/owut
+        router_firmware_upgrade_removed_packages:
+          - owut
+
+    - name: Configure a persistent OWUT force option
+      community.openwrt.command:
+        cmd: |
+          touch /etc/config/attendedsysupgrade
+          uci set attendedsysupgrade.owut=owut
+          uci set attendedsysupgrade.owut.force=1
+          uci commit attendedsysupgrade
+        _uses_shell: true
+      changed_when: true
+
+    - name: Verify that the force option is rejected
+      ansible.builtin.include_tasks: tasks/rejected.yml
+      vars:
+        firmware_case:
+          name: persistent force option
+          task: Reject OWUT options that bypass compatibility checks
+
+    # The next case also shows that a disabled force option is accepted.
+    - name: Add a backup file that does not fit on the boot partition
+      community.openwrt.command:
+        cmd: |
+          uci set attendedsysupgrade.owut.force=0
+          uci commit attendedsysupgrade
+          dd if=/dev/urandom of=/etc/large-file bs=1024 count=3072
+          echo /etc/large-file >> /etc/sysupgrade.conf
+        _uses_shell: true
+      changed_when: true
+
+    - name: Verify that the large backup is rejected
+      ansible.builtin.include_tasks: tasks/rejected.yml
+      vars:
+        firmware_case:
+          name: large backup
+          task: Require space for the configuration on the boot partition

@@ -47,6 +47,13 @@ corresponding `*_enabled: true` variables are set. OpenWrt initialization runs
 automatically. Selecting one role does not automatically run other project
 roles that may be prerequisites; review the selected tasks before execution.
 
+## Upgrade the firmware
+
+Firmware upgrades never run from `playbooks/site.yml`. They use the
+separate `playbooks/firmware_upgrade.yml` playbook and require an explicit
+opt-in and target release. Read the
+[firmware upgrade guide](roles/router_firmware_upgrade.md) first.
+
 ## Role configuration guides
 
 | Role | Purpose | Guide |
@@ -61,6 +68,7 @@ roles that may be prerequisites; review the selected tasks before execution.
 | `router_package_audit` | Compare installed packages with a saved baseline | [Package audit](roles/router_package_audit.md) |
 | `router_storage` | Expand root storage and mount external storage | [Storage](roles/router_storage.md) |
 | `router_owut` | Optional read-only firmware update checks | [OWUT](roles/router_owut.md) |
+| `router_firmware_upgrade` | Explicit firmware upgrades with a separate playbook | [Firmware upgrade](roles/router_firmware_upgrade.md) |
 
 ## Reference projects
 

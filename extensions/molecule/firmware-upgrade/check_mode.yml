@@ -1,0 +1,13 @@
+# extensions/molecule/firmware-upgrade/check_mode.yml
+---
+# converge.yml runs this playbook with --check. The role reads
+# ansible_check_mode, which only reflects that command line option.
+- name: Request an upgrade in check mode
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Run the opted-in role
+      ansible.builtin.include_role:
+        name: router_firmware_upgrade
+      vars:
+        router_firmware_upgrade_enabled: true

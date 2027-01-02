@@ -1,0 +1,4 @@
+# roles/router_firmware_upgrade/vars/main.yml
+---
+# Must be on tmpfs: the reboot is detected by this directory disappearing.
+router_firmware_upgrade_work_dir: /tmp/router-firmware-upgrade

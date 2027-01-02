@@ -44,6 +44,8 @@ abort the remaining configuration run. All check tasks report
 
 The role never runs `apk upgrade`, installs packages, downloads or builds
 firmware, initiates sysupgrade, reboots, or changes UCI configuration.
+To install an update, use the separate
+[firmware upgrade playbook](router_firmware_upgrade.md).
 
 ## Relationship with router_system
 

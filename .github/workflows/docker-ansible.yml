@@ -99,4 +99,6 @@ jobs:
               ansible-playbook -i /tmp/inventory.ini --syntax-check \
                 playbooks/audit_packages.yml &&
               ansible-playbook -i /tmp/inventory.ini --syntax-check \
-                playbooks/storage.yml'
+                playbooks/storage.yml &&
+              ansible-playbook -i /tmp/inventory.ini --syntax-check \
+                playbooks/firmware_upgrade.yml'

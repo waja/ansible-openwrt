@@ -1,0 +1,38 @@
+# roles/router_firmware_upgrade/tasks/wait.yml
+---
+# A condition on the looped include itself would be evaluated for all
+# attempts before the first one runs.
+- name: Follow the installation until its result is known
+  when: router_firmware_upgrade_state == 'running'
+  block:
+    - name: Wait for a connection to the router
+      community.openwrt.wait_for_connection:
+        delay: 5
+        sleep: 5
+        timeout: "{{ router_firmware_upgrade_reconnect_timeout | int }}"
+
+    # The connection has to survive the pause, otherwise the next attempt
+    # starts over. The task timeout covers connections that hang.
+    - name: Read the installation state
+      community.openwrt.command:
+        cmd: |
+          sleep 15
+          cd {{ router_firmware_upgrade_work_dir }} 2>/dev/null ||
+            { echo rebooted; exit 0; }
+          case "$(cat install.rc 2>/dev/null)" in
+            ''|0) echo running ;;
+            *) echo failed ;;
+          esac
+          cat install.log
+        _uses_shell: true
+      register: router_firmware_upgrade_wait
+      changed_when: false
+      ignore_errors: true
+      ignore_unreachable: true
+      timeout: 90
+
+    - name: Evaluate the installation state
+      ansible.builtin.set_fact:
+        router_firmware_upgrade_state: >-
+          {{ router_firmware_upgrade_wait.stdout_lines
+          | default([], true) | first | default('running') }}

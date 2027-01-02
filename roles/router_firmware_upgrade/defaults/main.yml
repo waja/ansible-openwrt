@@ -1,0 +1,20 @@
+# roles/router_firmware_upgrade/defaults/main.yml
+---
+# Flashing firmware must always be requested explicitly.
+router_firmware_upgrade_enabled: false
+
+# Exact stable OpenWrt release to install, for example "25.12.7".
+router_firmware_upgrade_version: ""
+
+# Absolute directory on the Ansible control node for configuration backups.
+router_firmware_upgrade_backup_dir: ""
+
+# Installed packages that may be missing from the new image, for example
+# because the target release replaces them.
+router_firmware_upgrade_removed_packages: []
+
+router_firmware_upgrade_owut_binary: >-
+  {{ router_owut_binary | default('/usr/bin/owut') }}
+
+# Seconds to wait for the router each time it reboots.
+router_firmware_upgrade_reconnect_timeout: 900

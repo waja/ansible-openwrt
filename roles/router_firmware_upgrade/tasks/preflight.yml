@@ -1,0 +1,156 @@
+# roles/router_firmware_upgrade/tasks/preflight.yml
+---
+- name: Require an explicit target release and backup directory
+  ansible.builtin.assert:
+    that:
+      - >-
+        router_firmware_upgrade_version | string
+        is match('[0-9]+[.][0-9]+[.][0-9]+\Z')
+      - router_firmware_upgrade_backup_dir is abs
+    fail_msg: >-
+      Set router_firmware_upgrade_version to one exact stable release such
+      as "25.12.7" and router_firmware_upgrade_backup_dir to an absolute
+      path on the control node. Branch names, snapshots, and release
+      candidates are not accepted.
+
+- name: Read the installed OpenWrt release
+  community.openwrt.command:
+    cmd: ubus call system board
+  register: router_firmware_upgrade_board_result
+  check_mode: false
+  changed_when: false
+
+- name: Remember the installed OpenWrt release
+  ansible.builtin.set_fact:
+    router_firmware_upgrade_board: >-
+      {{ router_firmware_upgrade_board_result.stdout | from_json }}
+
+- name: Require a supported installed release
+  ansible.builtin.assert:
+    that:
+      - router_firmware_upgrade_board.release.distribution == 'OpenWrt'
+      - >-
+        router_firmware_upgrade_board.release.version
+        is match('[0-9]+[.][0-9]+[.][0-9]+\Z')
+      - >-
+        router_firmware_upgrade_board.release.version
+        is version('25.12', '>=')
+    fail_msg: >-
+      Firmware upgrades require a stable OpenWrt 25.12 or newer release.
+      Detected: {{ router_firmware_upgrade_board.release.distribution }}
+      {{ router_firmware_upgrade_board.release.version }}.
+
+- name: Reject firmware downgrades
+  ansible.builtin.assert:
+    that:
+      - >-
+        router_firmware_upgrade_version
+        is version(router_firmware_upgrade_board.release.version, '>=')
+    fail_msg: >-
+      The requested release {{ router_firmware_upgrade_version }} is older
+      than the installed release
+      {{ router_firmware_upgrade_board.release.version }}.
+
+- name: Inspect the OWUT executable
+  community.openwrt.stat:
+    path: "{{ router_firmware_upgrade_owut_binary }}"
+    get_checksum: false
+    get_md5: false
+    get_mime: false
+  register: router_firmware_upgrade_owut_stat
+  check_mode: false
+
+- name: Require the OWUT executable
+  ansible.builtin.assert:
+    that:
+      - router_firmware_upgrade_owut_stat.stat.exists | default(false)
+      - router_firmware_upgrade_owut_stat.stat.executable | default(false)
+    fail_msg: >-
+      OWUT was not found at {{ router_firmware_upgrade_owut_binary }} or is
+      not executable. Install the owut package first, for example through
+      router_packages_list.
+
+- name: Read OWUT options from UCI
+  community.openwrt.command:
+    cmd: uci -q show attendedsysupgrade.owut
+  register: router_firmware_upgrade_owut_uci
+  check_mode: false
+  changed_when: false
+  failed_when: router_firmware_upgrade_owut_uci.rc not in [0, 1]
+
+- name: Reject OWUT options that bypass compatibility checks
+  ansible.builtin.assert:
+    that:
+      - >-
+        router_firmware_upgrade_owut_uci.stdout is not search(
+        "(?m)^attendedsysupgrade[.]owut[.]force="
+        ~ "(?!'(0|false|no|off)'$)")
+      - >-
+        router_firmware_upgrade_owut_uci.stdout
+        is not search('(?m)^attendedsysupgrade[.]owut[.]device=')
+    fail_msg: >-
+      Remove the options "force" and "device" from the owut section of
+      /etc/config/attendedsysupgrade. They bypass checks that this role
+      relies on.
+
+- name: Check the requested release with OWUT
+  community.openwrt.command:
+    cmd: >-
+      {{ router_firmware_upgrade_owut_binary }} check
+      --version-to {{ router_firmware_upgrade_version }}
+  register: router_firmware_upgrade_check
+  check_mode: false
+  changed_when: false
+  failed_when: false
+
+- name: Show the OWUT check result
+  ansible.builtin.debug:
+    msg: >-
+      {{
+        (router_firmware_upgrade_check.stdout | default('')
+        ~ '\n' ~ router_firmware_upgrade_check.stderr | default(''))
+        .splitlines() | select | list
+      }}
+
+- name: Determine whether an upgrade is required
+  ansible.builtin.set_fact:
+    router_firmware_upgrade_required: >-
+      {{
+        router_firmware_upgrade_version
+        != router_firmware_upgrade_board.release.version
+        or router_firmware_upgrade_check.stdout | default('')
+        is not search('There are no changes, upgrade not necessary')
+      }}
+
+- name: Require a successful OWUT check for the requested release
+  ansible.builtin.assert:
+    that:
+      - router_firmware_upgrade_check.rc | default(1) == 0
+      - >-
+        router_firmware_upgrade_check.stdout is search(
+        '(?m)^Version-to +' ~ router_firmware_upgrade_version
+        | regex_escape ~ ' ')
+      - >-
+        not (router_firmware_upgrade_required | bool)
+        or router_firmware_upgrade_check.stdout
+        is search('It is safe to proceed with an upgrade')
+    fail_msg: >-
+      OWUT does not consider an upgrade to
+      {{ router_firmware_upgrade_version }} safe. Nothing was changed.
+      Review the OWUT output above.
+
+- name: Report that no upgrade is required
+  ansible.builtin.debug:
+    msg: >-
+      The router already runs OpenWrt {{ router_firmware_upgrade_version }}
+      with current packages.
+  when: not (router_firmware_upgrade_required | bool)
+
+- name: Report the planned upgrade
+  ansible.builtin.debug:
+    msg: >-
+      Upgrade from {{ router_firmware_upgrade_board.release.version }} to
+      {{ router_firmware_upgrade_version }}.
+      {{ 'Nothing is changed in check mode.' if ansible_check_mode
+      else 'The router will reboot.' }}
+  when: router_firmware_upgrade_required | bool

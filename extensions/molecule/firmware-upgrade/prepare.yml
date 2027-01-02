@@ -1,0 +1,32 @@
+# extensions/molecule/firmware-upgrade/prepare.yml
+---
+- name: Prepare
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Wait until ubus is ready
+      ansible.builtin.raw: |
+        test -S /var/run/ubus/ubus.sock && ubus list >/dev/null
+      register: ubus_check
+      until: ubus_check.rc == 0
+      retries: 30
+      delay: 2
+      changed_when: false
+
+    - name: Install the OWUT test double
+      community.openwrt.copy:
+        src: owut.sh
+        dest: /root/owut
+        mode: "0755"
+
+    # Images built by the build server list only requested packages here.
+    - name: Turn a library into a plain dependency
+      community.openwrt.command:
+        cmd: sed -i '/^libubox/d' /etc/apk/world
+
+    # The images report a snapshot release, which the role rejects.
+    - name: Simulate an outdated stable release
+      ansible.builtin.include_tasks: tasks/reset.yml
+      vars:
+        firmware_mode: success
+        firmware_installed: 25.12.1

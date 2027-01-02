@@ -20,6 +20,7 @@ Molecule tests run in Docker against the OpenWrt releases listed in
 - `playbooks/audit_packages.yml` – optional installed-package comparison
 - `playbooks/storage.yml` – optional root storage inspection and expansion,
   and external ext4 mounts
+- `playbooks/firmware_upgrade.yml` – explicitly requested firmware upgrades
 - `docs/configuration.md` – router configuration overview, playbook usage,
   inventory organization, and links to role-specific guides
 - `docs/roles/<role_name>.md` – detailed configuration guide for each
@@ -34,6 +35,8 @@ Molecule tests run in Docker against the OpenWrt releases listed in
   tests for static IPv4 settings
 - `extensions/molecule/network-dhcp/` – isolated configuration-only
   tests for DHCP client settings and IPv4 DHCP server status
+- `extensions/molecule/firmware-upgrade/` – tests of the firmware upgrade
+  workflow with a test double for OWUT; nothing is flashed
 - `roles/router_system/` – manages hostname, timezone, NTP, logging, ASU
   settings, and optional additional Dropbear listeners
 - `roles/router_firewall/` – manages firewall default policies, declarative
@@ -55,6 +58,8 @@ Molecule tests run in Docker against the OpenWrt releases listed in
   expansion, and opt-in ext4 mounts
 - `roles/router_owut/` – optional read-only firmware update checks for
   OpenWrt 25.12+
+- `roles/router_firmware_upgrade/` – opt-in firmware upgrades with OWUT for
+  OpenWrt 25.12+, including backup, preflight checks, and verification
 - `roles/<role_name>/` – roles with `tasks/main.yml` and
   `defaults/main.yml`
 - `./collections/` – installed dependencies, **never edit**, must be
@@ -430,6 +435,10 @@ Always select dynamically via the fact set by
 - The network role's `router_network_apply_runtime_changes` variable
   defaults to `true`. Tests set it to `false` so handlers do not apply
   the committed configuration to the running container.
+- The `firmware-upgrade` scenario replaces OWUT with
+  `files/owut.sh`, which simulates a reboot by deleting the role's working
+  directory. Keep its messages in line with the OWUT output that
+  `router_firmware_upgrade` evaluates.
 - Image tag: `openwrt/rootfs:x86_64-openwrt-${OPENWRT_VERSION}`
 - Inventory variables for all hosts:
   - `ansible_connection: docker`
@@ -621,8 +630,9 @@ with it.
     `requirements/ci/molecule.txt` with `--require-hashes`.
   - Sets `MOLECULE_GLOB` to discover scenarios under
     `extensions/molecule/`.
-  - Matrix lists scenarios `default`, `network-static`, and `network-dhcp`,
-    with `fail-fast: false`. Each scenario runs in a separate job.
+  - Matrix lists scenarios `default`, `network-static`, `network-dhcp`, and
+    `firmware-upgrade`, with `fail-fast: false`. Each scenario runs in a
+    separate job.
   - Expands `versions` from `.github/openwrt-versions.json` into the
     OpenWrt-version matrix, combined with the scenario matrix.
   - Uses `.github/actions/openwrt-image` to select, pull, and identify the
@@ -681,8 +691,8 @@ Workflow: `.github/workflows/forward-compatibility.yml`.
 - The Ansible Core lane tests Python 3.14 and 3.15 independently; its
   Python-version matrix is combined with the OpenWrt-version and scenario
   matrices. It installs the selected pre-release with the current Molecule
-  Docker toolchain and runs all three existing scenarios: `default`,
-  `network-static`, and `network-dhcp`.
+  Docker toolchain and runs all existing scenarios: `default`,
+  `network-static`, `network-dhcp`, and `firmware-upgrade`.
 - The separate ansible-lint lane continues to use the shared Python version
   from `.python-version`; Python 3.15 is not added to that lane.
 - The Ansible Core lane expands the same OpenWrt-version matrix and uses the
@@ -763,7 +773,8 @@ Workflow: `.github/workflows/forward-compatibility.yml`.
   collection was installed.
 - Uses the same mounted Ansible home in a separate container to verify
   that dependencies remain available across container runs.
-- Syntax-checks the site, package-audit, and storage playbooks with a
+- Syntax-checks the site, package-audit, storage, and firmware-upgrade
+  playbooks with a
   temporary local inventory; it does not connect to routers and requires
   no secrets.
 - This workflow checks the Will Hall Online image's dependency behavior

@@ -1,0 +1,17 @@
+# playbooks/firmware_upgrade.yml
+---
+- name: Upgrade OpenWrt firmware
+  hosts: openwrt
+  gather_facts: false
+  # One router at a time. A failure stops the remaining upgrades.
+  serial: 1
+
+  roles:
+    - role: community.openwrt.init
+      vars:
+        openwrt_install_recommended_packages: false
+      tags:
+        - always
+    - role: router_firmware_upgrade
+      tags:
+        - router_firmware_upgrade
