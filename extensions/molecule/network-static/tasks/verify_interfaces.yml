@@ -1,0 +1,236 @@
+# extensions/molecule/network-static/tasks/verify_interfaces.yml
+#
+# Bind interfaces to devices and select a protocol for each interface. These
+# steps change the configuration on every run.
+---
+- name: Add interfaces and devices not made by the role
+  ansible.builtin.raw: |
+    set -e
+    while uci -q delete network.@device[0]; do :; done
+    uci -q batch << 'EOF'
+    add network device
+    set network.@device[-1].name='br-used'
+    set network.@device[-1].type='bridge'
+    add network device
+    set network.@device[-1].name='vlan10'
+    set network.@device[-1].type='8021q'
+    set network.@device[-1].ifname='trunk'
+    set network.@device[-1].vid='10'
+    set network.old=interface
+    set network.old.type='bridge'
+    set network.old.ifname='lan5 lan6'
+    set network.old.proto='static'
+    set network.old.ipaddr='192.0.2.65'
+    set network.old.netmask='255.255.255.192'
+    set network.old.gateway='192.0.2.66'
+    set network.old.dns='192.0.2.53'
+    set network.old.peerdns='0'
+    set network.old.metric='5'
+    set network.user=interface
+    set network.user.device='br-used'
+    set network.user.proto='none'
+    commit network
+    EOF
+  changed_when: false
+
+- name: Read the network configuration before the rejected runs
+  ansible.builtin.raw: |
+    uci changes network
+    cat /etc/config/network
+  register: router_network_before_rejections
+  changed_when: false
+
+- name: Verify invalid interface settings are rejected
+  ansible.builtin.include_tasks: ../../default/tasks/verify_role_rejected.yml
+  vars:
+    rejected_role: router_network
+    rejected_task: "{{ rejected.task }}"
+    rejected_message: "{{ rejected.message }}"
+    router_network_interfaces: "{{ rejected.interfaces | default({}) }}"
+    router_network_devices: "{{ rejected.devices | default([]) }}"
+  loop:
+    - name: unknown protocol
+      task: Validate network interface protocol, device, and DHCP settings
+      message: must be a mapping
+      interfaces:
+        lan:
+          proto: pppoe
+    - name: device that is not a string
+      task: Validate network interface protocol, device, and DHCP settings
+      message: must be a mapping
+      interfaces:
+        lan:
+          device: [lan1]
+    - name: interface name that is no UCI section name
+      task: Validate network interface protocol, device, and DHCP settings
+      message: must be a mapping
+      interfaces:
+        my-lan:
+          device: lan1
+    - name: static protocol of one interface without an address
+      task: Validate static interface settings
+      message: Static interface 'user' needs
+      interfaces:
+        lan:
+          proto: dhcp
+        user:
+          proto: static
+    - name: invalid DNS server of one static interface
+      task: Validate static DNS server addresses
+      message: "Invalid IPv4 DNS server address: resolver"
+      interfaces:
+        lan:
+          proto: static
+          ipaddr: 192.0.2.1
+          netmask: 255.255.255.0
+          dns: [resolver]
+    - name: device that the same run removes
+      task: Validate that no interface uses a device to be removed
+      message: Interface 'lan' uses device 'br-used'
+      interfaces:
+        lan:
+          device: br-used
+      devices:
+        - name: br-used
+          type: bridge
+          state: absent
+    - name: removal of a device that an unlisted interface uses
+      task: Reject removal of devices that other devices still use
+      message: or interface still uses it
+      devices:
+        - name: br-used
+          type: bridge
+          state: absent
+    - name: removal of the parent of an interface device
+      task: Reject removal of devices that other devices still use
+      message: or interface still uses it
+      interfaces:
+        lan:
+          device: br-used.5
+      devices:
+        - name: br-used
+          type: bridge
+          state: absent
+    - name: interface device that duplicates a VLAN device
+      task: Reject duplicate effective 802.1Q parent and VLAN IDs
+      message: "'trunk.10' conflicts with another"
+      interfaces:
+        lan:
+          device: trunk.10
+    - name: port of a legacy bridge interface that is not rebound
+      task: Reject ports that belong to another existing bridge
+      message: lan5
+      devices:
+        - name: br-new
+          type: bridge
+          ports: [lan5]
+  loop_control:
+    loop_var: rejected
+    label: "{{ rejected.name }}"
+
+- name: Preview a new interface in check mode
+  ansible.builtin.include_role:
+    name: router_network
+    apply:
+      check_mode: true
+  vars:
+    router_network_interfaces:
+      guest:
+        device: br-used
+        proto: none
+
+- name: Read the network configuration after the rejected and check mode runs
+  ansible.builtin.raw: |
+    uci changes network
+    cat /etc/config/network
+  register: router_network_after_rejections
+  changed_when: false
+
+- name: Verify these runs changed nothing
+  ansible.builtin.assert:
+    that: >-
+      router_network_after_rejections.stdout
+      == router_network_before_rejections.stdout
+    fail_msg: "{{ router_network_after_rejections.stdout_lines }}"
+
+- name: Bind interfaces and remove the devices they used before
+  ansible.builtin.include_role:
+    name: router_network
+  vars:
+    router_network_devices:
+      - name: br-new
+        type: bridge
+        ports: [lan5, lan6]
+      - name: br-used
+        type: bridge
+        state: absent
+    router_network_interfaces:
+      old:
+        device: br-new
+        proto: none
+      user:
+        device: trunk.20
+      guest:
+        device: vlan10
+        proto: static
+        ipaddr: 198.51.100.1
+        netmask: 255.255.255.0
+
+- name: Read the bound interfaces
+  ansible.builtin.raw: |
+    uci changes network
+    for interface in old user guest; do
+      uci show "network.$interface" | sort
+    done
+    uci show network | grep -F "br-used"
+    grep -F "config interface 'guest'" /etc/config/network
+  register: router_network_bound_state
+  changed_when: false
+
+- name: Verify the bound interfaces
+  ansible.builtin.assert:
+    that:
+      - >-
+        router_network_bound_state.stdout_lines | map('trim') | list
+        == router_network_expected_interfaces
+    fail_msg: "{{ router_network_bound_state.stdout_lines }}"
+  vars:
+    router_network_expected_interfaces:
+      - "network.old.device='br-new'"
+      - "network.old.metric='5'"
+      - "network.old.proto='none'"
+      - "network.old=interface"
+      - "network.user.device='trunk.20'"
+      - "network.user.peerdns='1'"
+      - "network.user.proto='dhcp'"
+      - "network.user=interface"
+      - "network.guest.device='vlan10'"
+      - "network.guest.ipaddr='198.51.100.1'"
+      - "network.guest.netmask='255.255.255.0'"
+      - "network.guest.peerdns='0'"
+      - "network.guest.proto='static'"
+      - "network.guest=interface"
+      - "config interface 'guest'"
+
+- name: Change the protocol and keep the device that is not listed
+  ansible.builtin.include_role:
+    name: router_network
+  vars:
+    router_network_interface_mode: static
+    router_network_interfaces:
+      guest:
+        proto: dhcp
+
+- name: Read the interface after the protocol change
+  ansible.builtin.raw: uci show network.guest | sort
+  register: router_network_changed_protocol
+  changed_when: false
+
+- name: Verify the interface after the protocol change
+  ansible.builtin.assert:
+    that:
+      - >-
+        router_network_changed_protocol.stdout_lines | map('trim') | list
+        == ["network.guest.device='vlan10'", "network.guest.peerdns='1'",
+            "network.guest.proto='dhcp'", "network.guest=interface"]
+    fail_msg: "{{ router_network_changed_protocol.stdout_lines }}"

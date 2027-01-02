@@ -93,6 +93,16 @@
               - 192.0.2.53
             dhcp:
               enabled: true
+          guest:
+            device: br-guest
+            ipaddr: 198.51.100.1
+            netmask: 255.255.255.0
+          uplink:
+            device: wan.90
+            proto: dhcp
+          trunk:
+            device: br-empty
+            proto: none
 
     - name: Verify MAC-based interface naming configuration and boot service
       ansible.builtin.raw: |
@@ -663,7 +673,7 @@
                 ansible_failed_task.name ==
                 'Validate network topology container types'
 
-    - name: Read static LAN network settings
+    - name: Read network settings after the role tests
       community.openwrt.uci:
         command: get
         key: "{{ item.key }}"
@@ -680,6 +690,20 @@
           expected: 192.0.2.53
         - key: network.lan.peerdns
           expected: '0'
+        - key: network.guest.proto
+          expected: static
+        - key: network.guest.device
+          expected: br-guest
+        - key: network.guest.ipaddr
+          expected: 198.51.100.1
+        - key: network.uplink.proto
+          expected: dhcp
+        - key: network.uplink.device
+          expected: wan.90
+        - key: network.trunk.proto
+          expected: none
+        - key: network.trunk.device
+          expected: br-empty
         - key: dhcp.lan.ignore
           expected: '0'
         - key: dhcp.lan.start
@@ -687,7 +711,7 @@
       register: router_network_static_settings
       changed_when: false
 
-    - name: Verify static LAN network settings
+    - name: Verify network settings after the role tests
       ansible.builtin.assert:
         that:
           - item.result == item.item.expected
