@@ -1,9 +1,9 @@
 # Network role
 
-The `router_network` role configures IPv4 addressing on explicitly
-listed OpenWrt network interface sections. It can also enable or disable
-the IPv4 DHCP server for each listed interface, and create, update, or
-remove bridges and 802.1Q VLAN devices. Unlisted interfaces and devices are
+The `router_network` role configures the device, protocol, and IPv4
+addressing of explicitly listed OpenWrt network interface sections. It can
+also enable or disable the IPv4 DHCP server for each listed interface, and
+create, update, or remove bridges and 802.1Q VLAN devices. Unlisted interfaces and devices are
 left untouched.
 
 **Caution:** Interface changes can interrupt connectivity. Make sure you
@@ -23,15 +23,76 @@ ansible-playbook -i inventory.ini playbooks/site.yml \
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `router_network_interface_mode` | `dhcp` | Addressing mode for every listed interface: `dhcp` or `static` |
-| `router_network_interfaces` | `{}` | Mapping of existing interface section names to settings |
+| `router_network_interface_mode` | `dhcp` | Protocol of listed interfaces without their own `proto`: `dhcp` or `static` |
+| `router_network_interfaces` | `{}` | Mapping of interface section names to settings |
 | `router_network_devices` | `[]` | Bridges and 802.1Q VLAN devices, see [below](#bridges-and-8021q-vlan-devices) |
 | `router_network_interfaces_names` | not set | Optional list of physical interface MAC-to-name mappings |
 
 The default empty mapping makes no interface changes. Only list interfaces
-that this role should manage. One addressing mode applies to every
-interface in the mapping; mixed DHCP/static interface modes are not
-supported. IPv6 configuration is outside this role's scope.
+that this role should manage. IPv6 configuration is outside this role's
+scope.
+
+### Interface settings
+
+| Key | Purpose |
+| --- | --- |
+| `proto` | `dhcp`, `static`, or `none`; defaults to `router_network_interface_mode` |
+| `device` | Device of the interface, see [below](#bind-interfaces-to-devices) |
+| `ipaddr`, `netmask` | IPv4 address and netmask, required with `static` |
+| `gateway`, `dns` | Optional IPv4 gateway and list of DNS servers with `static` |
+| `dhcp.enabled` | [IPv4 DHCP server](#configure-the-ipv4-dhcp-server) for this interface |
+
+Use `proto` to combine protocols on one router. `none` leaves the interface
+without an address, for example on an access point that only bridges this
+network. The role then removes the address, netmask, gateway, and DNS options
+of the interface.
+
+### Bind interfaces to devices
+
+Set `device` to a bridge, a VLAN device, or a physical port:
+
+```yaml
+---
+router_network_devices:
+  - name: br-guest
+    type: bridge
+    ports:
+      - lan3
+      - wan.80
+  - name: wan.80
+    type: 8021q
+    ifname: wan
+    vid: 80
+router_network_interfaces:
+  guest:
+    device: br-guest
+    proto: static
+    ipaddr: 192.0.2.129
+    netmask: 255.255.255.128
+  wan:
+    device: wan
+    proto: dhcp
+  iot:
+    device: wan.90
+    proto: none
+```
+
+- An interface with `device` is created if it does not exist. Without
+  `device`, the interface must already exist, and its device stays untouched.
+- Binding removes the options `ifname` and `type` of the interface, because
+  OpenWrt ignores `device` on an interface with the legacy `type: bridge`.
+- A name such as `wan.90` without its own entry in `router_network_devices`
+  is VLAN 90 on `wan`. The role rejects it if another device already uses
+  this parent and VLAN ID.
+- The role does not check whether a physical device exists. An interface
+  whose device is missing stays down.
+- Interfaces are never removed. Delete the section on the router if you no
+  longer need it.
+- A new interface does not belong to a firewall zone. Add it to one with the
+  [firewall role](router_firewall.md).
+
+**Caution:** If you manage the router through an interface, a wrong `device`
+or `proto` for it can lock you out.
 
 ### Obtain address, route, and DNS through DHCP
 
@@ -51,7 +112,7 @@ information for those to become available.
 
 ### Configure a static interface
 
-Each listed interface needs an IPv4 address and netmask. Gateway and DNS
+Each static interface needs an IPv4 address and netmask. Gateway and DNS
 are optional:
 
 ```yaml
@@ -102,7 +163,9 @@ router_network_interfaces:
 The role sets `dhcp.<interface>.ignore=0` when `enabled: true` and
 `ignore=1` when `enabled: false`. Omit the `dhcp` subkey to leave
 that interface's DHCP section and all its settings untouched. Interfaces
-omitted from `router_network_interfaces` are also left untouched.
+omitted from `router_network_interfaces` are also left untouched. The DHCP
+section of the interface must already exist in `/etc/config/dhcp`; the role
+does not create it, not even for an interface that it creates.
 
 This controls IPv4 DHCP only; it does not configure DHCPv6 or IPv6 Router
 Advertisements. Configure those separately if needed.
@@ -283,8 +346,8 @@ a port, for example one attached by the wireless configuration.
 - The role stops before changing anything if several sections share a listed
   name, if the existing section has a different type, or if a declared port
   already belongs to another bridge, including an interface with the legacy
-  `type: bridge`. It also refuses to remove a device that an existing bridge
-  or VLAN device would still use, to duplicate an existing parent and VLAN
+  `type: bridge`. It also refuses to remove a device that an existing bridge,
+  VLAN device, or interface would still use, to duplicate an existing parent and VLAN
   ID, and to make a device depend on itself through other devices. If a port,
   parent, or interface uses a name such as `lan.10` without its own device
   section, that counts as VLAN 10 on `lan`. To move a port, also list the
@@ -296,14 +359,10 @@ a port, for example one attached by the wireless configuration.
 
 **Caution:** `ports` replaces the current port list. If you manage the router
 through `br-lan`, a missing port can lock you out. `vlan_filtering: false` on
-a bridge that has bridge VLANs puts all its ports into one network. The role
-does not check whether an interface still uses a device that you remove, and
-it does not yet bind interfaces to devices: the `device` option of an
-interface has to be set separately.
+a bridge that has bridge VLANs puts all its ports into one network.
 
-Remove or change such an interface before you remove its device. Otherwise,
-OpenWrt keeps the device running, including its traffic, until the interface
-is gone or the network service restarts.
+To remove a device that an interface uses, give the interface another
+`device` in the same run, or delete the interface first.
 
 ### Validation rules
 

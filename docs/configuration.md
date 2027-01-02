@@ -58,7 +58,7 @@ opt-in and target release. Read the
 
 | Role | Purpose | Guide |
 | --- | --- | --- |
-| `router_network` | Bridges, 802.1Q VLAN devices, explicit IPv4 interface addressing, and per-interface DHCP server status | [Network](roles/router_network.md) |
+| `router_network` | Bridges, 802.1Q VLAN devices, explicit interface devices, protocols, and IPv4 addressing, and per-interface DHCP server status | [Network](roles/router_network.md) |
 | `router_system` | Hostname, timezone, NTP, logging, ASU client, and additional Dropbear listeners | [System](roles/router_system.md) |
 | `router_firewall` | Default policies, declarative zones, rules and DNAT/SNAT redirects, plus optional Dropbear WAN access | [Firewall](roles/router_firewall.md) |
 | `router_packages` | Requested packages and packages required by managed services | [Packages](roles/router_packages.md) |
