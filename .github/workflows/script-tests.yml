@@ -87,6 +87,7 @@ jobs:
           while IFS= read -r path; do
             case "$path" in
               scripts/*|\
+                docs/state-discovery/schema/*|\
                 roles/router_storage/files/*|\
                 roles/router_storage/tasks/*|\
                 roles/router_storage/defaults/*|\
@@ -549,3 +550,58 @@ jobs:
             "$OPENWRT_IMAGE" \
             ash -c 'busybox ash -n /opt/owrt-test/failure-tests.sh && \
               busybox ash /opt/owrt-test/failure-tests.sh'
+
+  secret-handoff-tests:
+    name: Secret handoff tests (${{ matrix.openwrt_version }})
+    needs:
+      - changes
+      - openwrt-versions
+    if: >-
+      !cancelled()
+      && needs['openwrt-versions'].result == 'success'
+      && (
+        github.event_name == 'workflow_dispatch'
+        || needs.changes.result == 'failure'
+        || (
+          needs.changes.result == 'success'
+          && needs.changes.outputs.script == 'true'
+        )
+      )
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        openwrt_version: >-
+          ${{ fromJSON(needs['openwrt-versions'].outputs.versions) }}
+    steps:
+      - name: Check out code
+        # v7
+        uses: >-
+          actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up Python
+        # v7
+        uses: >-
+          actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version-file: .python-version
+
+      - name: Install Ansible
+        run: |
+          python -m pip install --require-hashes \
+            --requirement requirements/ci/ansible-test.txt
+          python -m pip check
+
+      - name: Configure and pull OpenWrt image
+        uses: ./.github/actions/openwrt-image
+        with:
+          version: ${{ matrix.openwrt_version }}
+          snapshot: 'false'
+
+      # OPENWRT_IMAGE, set by the previous step, enables the router tests.
+      - name: Run secret handoff tests
+        run: |
+          python -m unittest discover \
+            -s scripts/tests -p 'test_owrt_secret_*.py' -v

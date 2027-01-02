@@ -265,7 +265,7 @@ transport to the control host, encryption, a Vault/secret-manager import,
 or generated Ansible secret variables. The focused follow-up work is
 tracked in [#205](https://github.com/waja/ansible-openwrt/issues/205)
 (secure export and transfer, see the
-[design proposal](secret-handoff.md)),
+[handoff guide and design](secret-handoff.md)),
 [#206](https://github.com/waja/ansible-openwrt/issues/206) (secret-backend
 import), [#207](https://github.com/waja/ansible-openwrt/issues/207)
 (secret-aware assessment), and
