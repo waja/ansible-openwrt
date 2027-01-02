@@ -1,0 +1,52 @@
+# roles/router_firmware_upgrade/tasks/preflight.yml
+---
+- name: Require an explicit target release and backup directory
+  ansible.builtin.assert:
+    that:
+      - >-
+        router_firmware_upgrade_version | string
+        is match('[0-9]+[.][0-9]+[.][0-9]+\Z')
+      - router_firmware_upgrade_backup_dir is abs
+    fail_msg: >-
+      Set router_firmware_upgrade_version to one exact stable release such
+      as "25.12.7" and router_firmware_upgrade_backup_dir to an absolute
+      path on the control node. Branch names, snapshots, and release
+      candidates are not accepted.
+
+- name: Read the installed OpenWrt release
+  community.openwrt.command:
+    cmd: ubus call system board
+  register: router_firmware_upgrade_board_result
+  check_mode: false
+  changed_when: false
+
+- name: Remember the installed OpenWrt release
+  ansible.builtin.set_fact:
+    router_firmware_upgrade_board: >-
+      {{ router_firmware_upgrade_board_result.stdout | from_json }}
+
+- name: Require a supported installed release
+  ansible.builtin.assert:
+    that:
+      - router_firmware_upgrade_board.release.distribution == 'OpenWrt'
+      - >-
+        router_firmware_upgrade_board.release.version
+        is match('[0-9]+[.][0-9]+[.][0-9]+\Z')
+      - >-
+        router_firmware_upgrade_board.release.version
+        is version('25.12', '>=')
+    fail_msg: >-
+      Firmware upgrades require a stable OpenWrt 25.12 or newer release.
+      Detected: {{ router_firmware_upgrade_board.release.distribution }}
+      {{ router_firmware_upgrade_board.release.version }}.
+
+- name: Reject firmware downgrades
+  ansible.builtin.assert:
+    that:
+      - >-
+        router_firmware_upgrade_version
+        is version(router_firmware_upgrade_board.release.version, '>=')
+    fail_msg: >-
+      The requested release {{ router_firmware_upgrade_version }} is older
+      than the installed release
+      {{ router_firmware_upgrade_board.release.version }}.

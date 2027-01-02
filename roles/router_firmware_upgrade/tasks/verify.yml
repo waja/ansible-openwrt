@@ -1,0 +1,58 @@
+# roles/router_firmware_upgrade/tasks/verify.yml
+---
+- name: Read the release after the upgrade
+  community.openwrt.command:
+    cmd: ubus call system board
+  register: router_firmware_upgrade_board_after
+  changed_when: false
+
+- name: Read the installed packages after the upgrade
+  community.openwrt.command:
+    cmd: ubus call rpc-sys packagelist '{"all":true}'
+  register: router_firmware_upgrade_packages_after
+  changed_when: false
+
+- name: Compare the router with the firmware image
+  ansible.builtin.set_fact:
+    router_firmware_upgrade_problems: >-
+      {%- set board = router_firmware_upgrade_board_after.stdout
+      | from_json -%}
+      {%- set image = router_firmware_upgrade_manifest -%}
+      {%- set after = (router_firmware_upgrade_packages_after.stdout
+      | from_json).packages -%}
+      {%- set problems = [] -%}
+      {%- if board.release.version != image.version_number
+      or board.release.revision != image.version_code -%}
+      {%- set _ = problems.append(
+      'expected OpenWrt ' ~ image.version_number ~ ' '
+      ~ image.version_code ~ ', but the router runs '
+      ~ board.release.version ~ ' ' ~ board.release.revision) -%}
+      {%- endif -%}
+      {%- if board.hostname != router_firmware_upgrade_board.hostname -%}
+      {%- set _ = problems.append(
+      'the hostname changed to ' ~ board.hostname
+      ~ ', so the configuration was probably not restored') -%}
+      {%- endif -%}
+      {%- for name, version in image.manifest.items()
+      if after.get(name) != version -%}
+      {%- set _ = problems.append(
+      'package ' ~ name ~ ' is ' ~ after.get(name, 'missing')
+      ~ ' instead of ' ~ version) -%}
+      {%- endfor -%}
+      {{ problems }}
+
+- name: Require the requested firmware and basic restoration signal
+  ansible.builtin.assert:
+    that:
+      - router_firmware_upgrade_problems | length == 0
+    fail_msg: >-
+      The router is reachable, but firmware or basic restoration
+      verification failed:
+      {{ router_firmware_upgrade_problems | join('; ') }}.
+      The hostname check is only a basic signal, not proof that all
+      configuration was restored. The configuration backup is
+      {{ router_firmware_upgrade_backup_file }}.
+    success_msg: >-
+      The router runs OpenWrt {{ router_firmware_upgrade_version }}
+      with the packages from the new firmware image. Its hostname also
+      matches the pre-upgrade value; this does not verify every setting.

@@ -1,0 +1,24 @@
+# extensions/molecule/firmware-upgrade/molecule.yml
+---
+driver:
+  name: docker
+platforms:
+  - name: openwrt-${OPENWRT_VERSION}-${MOLECULE_SCENARIO_NAME}
+    image: ${OPENWRT_IMAGE}
+    command: /sbin/init
+    pre_build_image: true
+    tmpfs:
+      - /tmp:exec,mode=1777
+      # Small enough to test the free space check for the backup.
+      - /boot:size=4m
+provisioner:
+  name: ansible
+  config_options:
+    defaults:
+      roles_path: ../../../roles:~/.ansible/roles:/usr/share/ansible/roles
+  inventory:
+    group_vars:
+      all:
+        ansible_connection: docker
+        ansible_remote_tmp: /tmp
+        openwrt_remote_tmp: /tmp

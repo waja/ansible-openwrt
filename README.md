@@ -25,6 +25,9 @@ inventory and customize variables there.
 - `playbooks/storage.yml` inspects supported x86/64 SquashFS storage and
   can optionally expand the root partition and writable overlay. It can
   also mount existing external ext4 filesystems.
+- `playbooks/firmware_upgrade.yml` upgrades routers running OpenWrt 25.12
+  or newer to an explicitly requested release. It does nothing without an
+  additional opt-in variable.
 
 All playbooks target the `openwrt` inventory group.
 
@@ -39,8 +42,9 @@ to the individual [system](docs/roles/router_system.md),
 [LibreNMS](docs/roles/router_librenms.md),
 [Tailscale](docs/roles/router_tailscale.md),
 the [package audit](docs/roles/router_package_audit.md),
-[storage](docs/roles/router_storage.md), and
-[OWUT update checks](docs/roles/router_owut.md) guides.
+[storage](docs/roles/router_storage.md),
+[OWUT update checks](docs/roles/router_owut.md), and
+[firmware upgrade](docs/roles/router_firmware_upgrade.md) guides.
 
 ## Requirements
 

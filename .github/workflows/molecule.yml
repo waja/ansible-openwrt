@@ -277,6 +277,7 @@ jobs:
           - default
           - network-static
           - network-dhcp
+          - firmware-upgrade
     steps:
       - name: Check out code
         # v7
@@ -537,7 +538,9 @@ jobs:
           import sys
           from pathlib import Path
 
-          scenarios = ('default', 'network-static', 'network-dhcp')
+          scenarios = (
+              'default', 'network-static', 'network-dhcp', 'firmware-upgrade'
+          )
           versions = json.loads(os.environ.get('OPENWRT_VERSIONS') or '[]')
           results = {}
           errors = []

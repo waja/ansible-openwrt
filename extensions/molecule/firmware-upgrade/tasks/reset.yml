@@ -1,0 +1,12 @@
+# extensions/molecule/firmware-upgrade/tasks/reset.yml
+---
+- name: Reset the simulated router
+  community.openwrt.command:
+    cmd: |
+      set -e
+      sed -i -e 's/^VERSION=.*/VERSION="{{ firmware_installed }}"/' \
+        -e 's/^BUILD_ID=.*/BUILD_ID="r1-0123456789"/' /usr/lib/os-release
+      echo {{ firmware_mode }} > /root/owut.mode
+      : > /root/owut.calls
+    _uses_shell: true
+  changed_when: true

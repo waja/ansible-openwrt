@@ -1,0 +1,107 @@
+# roles/router_firmware_upgrade/tasks/download.yml
+---
+- name: Reset the image state
+  ansible.builtin.set_fact:
+    router_firmware_upgrade_image_accepted: false
+
+- name: Get an image that may be installed
+  block:
+    # OWUT also verifies the checksum and runs "sysupgrade --test" here. It
+    # waits without a limit while the build is queued, and BusyBox on OpenWrt
+    # has no timeout command.
+    - name: Build, download, and verify the firmware image with OWUT
+      community.openwrt.command:
+        cmd: |
+          {{ router_firmware_upgrade_owut_binary | quote }} download \
+            --version-to {{ router_firmware_upgrade_version }} \
+            --image {{ router_firmware_upgrade_work_dir }}/firmware.bin &
+          pid=$!
+          limit={{ router_firmware_upgrade_build_timeout | int }}
+          seconds=0
+          while kill -0 "$pid" 2>/dev/null; do
+            if [ "$seconds" -ge "$limit" ]; then
+              kill "$pid"
+              echo "OWUT did not finish within $seconds seconds." >&2
+              exit 1
+            fi
+            sleep 1
+            seconds=$((seconds + 1))
+          done
+          wait "$pid"
+        _uses_shell: true
+      register: router_firmware_upgrade_download
+      changed_when: true
+      # The build server returns 529 while its queue is full. Other errors are
+      # final.
+      until: >-
+        router_firmware_upgrade_download.rc | default(1) == 0
+        or 'Build failed with status 529'
+        not in router_firmware_upgrade_download.stderr | default('')
+      retries: "{{ router_firmware_upgrade_build_retries | int }}"
+      delay: "{{ router_firmware_upgrade_build_retry_delay | int }}"
+
+    # OWUT writes this file next to the image, only after a successful build.
+    - name: Read the manifest of the firmware image
+      community.openwrt.slurp:
+        src: "{{ router_firmware_upgrade_work_dir }}/firmware-manifest.json"
+      register: router_firmware_upgrade_manifest_file
+
+    - name: Decode the manifest of the firmware image
+      ansible.builtin.set_fact:
+        router_firmware_upgrade_manifest: >-
+          {{ router_firmware_upgrade_manifest_file.content
+          | b64decode | from_json }}
+
+    - name: Require an image of the requested release
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_firmware_upgrade_manifest.version_number
+            == router_firmware_upgrade_version
+          - router_firmware_upgrade_manifest.version_code | length > 0
+          - router_firmware_upgrade_manifest.manifest | length > 0
+        fail_msg: >-
+          The downloaded image does not contain OpenWrt
+          {{ router_firmware_upgrade_version }}. No firmware was installed.
+
+    # The manifest lists every package in the image, without the ABI version
+    # that apk appends to library names. rpc-sys uses the same names.
+    - name: Read the explicitly installed packages
+      community.openwrt.command:
+        cmd: ubus call rpc-sys packagelist '{"all":false}'
+      register: router_firmware_upgrade_packages_before
+      changed_when: false
+
+    # Dependencies may change between releases, requested packages may not.
+    - name: Find explicitly installed packages that the image lacks
+      ansible.builtin.set_fact:
+        router_firmware_upgrade_lost_packages: >-
+          {{
+            (router_firmware_upgrade_packages_before.stdout
+            | from_json).packages.keys()
+            | difference(router_firmware_upgrade_manifest.manifest.keys())
+            | difference(router_firmware_upgrade_removed_packages)
+            | sort
+          }}
+
+    - name: Require all explicitly installed packages in the image
+      ansible.builtin.assert:
+        that:
+          - router_firmware_upgrade_lost_packages | length == 0
+        fail_msg: >-
+          The image lacks these installed packages:
+          {{ router_firmware_upgrade_lost_packages | join(', ') }}.
+          No firmware was installed. If they are replaced or no longer needed,
+          add them to router_firmware_upgrade_removed_packages.
+
+    - name: Accept the firmware image
+      ansible.builtin.set_fact:
+        router_firmware_upgrade_image_accepted: true
+
+  always:
+    # The image occupies memory because /tmp is a tmpfs.
+    - name: Remove a rejected firmware image
+      community.openwrt.file:
+        path: "{{ router_firmware_upgrade_work_dir }}/firmware.bin"
+        state: absent
+      when: not (router_firmware_upgrade_image_accepted | bool)

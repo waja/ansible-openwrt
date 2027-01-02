@@ -1,0 +1,60 @@
+# roles/router_firmware_upgrade/tasks/owut.yml
+---
+- name: Look for the OWUT executable
+  community.openwrt.stat:
+    path: "{{ router_firmware_upgrade_owut_binary }}"
+    get_checksum: false
+    get_md5: false
+    get_mime: false
+  register: router_firmware_upgrade_owut_stat
+  check_mode: false
+
+# The package only provides this path. In check mode, the module reports
+# the installation without performing it.
+- name: Install OWUT
+  community.openwrt.apk:
+    name: owut
+    state: present
+    update_cache: true
+  register: router_firmware_upgrade_owut_install
+  when:
+    - not (router_firmware_upgrade_owut_stat.stat.exists | default(false))
+    - router_firmware_upgrade_owut_binary == '/usr/bin/owut'
+
+- name: Determine whether OWUT is only missing because of check mode
+  ansible.builtin.set_fact:
+    router_firmware_upgrade_owut_pending: >-
+      {{
+        ansible_check_mode
+        and router_firmware_upgrade_owut_install is changed
+      }}
+
+- name: Report that the upgrade cannot be checked without OWUT
+  ansible.builtin.debug:
+    msg: >-
+      OWUT is not installed. Check mode does not install it, so the requested
+      release was not checked. Without check mode, this playbook installs
+      OWUT, checks the release, and upgrades the router if that is safe. To
+      review the check first, install the owut package and run check mode
+      again.
+  when: router_firmware_upgrade_owut_pending | bool
+
+- name: Inspect the OWUT executable
+  community.openwrt.stat:
+    path: "{{ router_firmware_upgrade_owut_binary }}"
+    get_checksum: false
+    get_md5: false
+    get_mime: false
+  register: router_firmware_upgrade_owut_stat
+  check_mode: false
+
+- name: Require the OWUT executable
+  ansible.builtin.assert:
+    that:
+      - router_firmware_upgrade_owut_stat.stat.exists | default(false)
+      - router_firmware_upgrade_owut_stat.stat.executable | default(false)
+    fail_msg: >-
+      OWUT was not found at {{ router_firmware_upgrade_owut_binary }} or is
+      not executable. The role installs the owut package only if OWUT is
+      expected at /usr/bin/owut and missing there.
+  when: not (router_firmware_upgrade_owut_pending | bool)

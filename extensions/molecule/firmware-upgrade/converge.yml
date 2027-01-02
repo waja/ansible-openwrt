@@ -1,0 +1,105 @@
+# extensions/molecule/firmware-upgrade/converge.yml
+---
+- name: Test the firmware upgrade workflow without flashing
+  hosts: all
+  gather_facts: false
+  vars:
+    router_firmware_upgrade_owut_binary: /root/owut
+    router_firmware_upgrade_version: 25.12.2
+    router_firmware_upgrade_backup_dir: >-
+      {{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY')
+      }}/firmware-backups
+  tasks:
+    - name: Include role community.openwrt.init
+      ansible.builtin.include_role:
+        name: community.openwrt.init
+      vars:
+        openwrt_install_recommended_packages: false
+
+    - name: Clear the recorded OWUT calls
+      community.openwrt.command:
+        cmd: cp /dev/null /root/owut.calls
+      changed_when: false
+
+    - name: Run the role without opting in
+      ansible.builtin.include_role:
+        name: router_firmware_upgrade
+
+    - name: Check that OWUT was not called
+      community.openwrt.command:
+        cmd: test ! -s /root/owut.calls
+      changed_when: false
+
+    - name: Clear the recorded OWUT calls before the check-mode test
+      community.openwrt.command:
+        cmd: cp /dev/null /root/owut.calls
+      changed_when: false
+
+    # A separate directory, because the second run finds the backups of the
+    # first one in the regular directory.
+    - name: Run the opted-in role in check mode
+      ansible.builtin.command:
+        argv:
+          - ansible-playbook
+          - --check
+          - --inventory
+          - "{{ lookup('ansible.builtin.env', 'MOLECULE_INVENTORY_FILE') }}"
+          - --extra-vars
+          - "{{ firmware_check_mode_vars | to_json }}"
+          - "{{ playbook_dir }}/check_mode.yml"
+      vars:
+        firmware_check_mode_vars:
+          router_firmware_upgrade_owut_binary: >-
+            {{ router_firmware_upgrade_owut_binary }}
+          router_firmware_upgrade_version: >-
+            {{ router_firmware_upgrade_version }}
+          router_firmware_upgrade_backup_dir: >-
+            {{ router_firmware_upgrade_backup_dir }}-check-mode
+      changed_when: false
+      delegate_to: localhost
+
+    - name: Read OWUT calls from the check-mode run
+      community.openwrt.command:
+        cmd: cat /root/owut.calls
+      register: firmware_check_mode_calls
+      changed_when: false
+
+    - name: Verify that check mode only ran the OWUT preflight check
+      ansible.builtin.assert:
+        that:
+          - firmware_check_mode_calls.stdout_lines == ['check']
+
+    - name: Verify that check mode did not create a configuration backup
+      ansible.builtin.stat:
+        path: "{{ router_firmware_upgrade_backup_dir }}-check-mode"
+      register: firmware_check_mode_backup_dir
+      delegate_to: localhost
+
+    - name: Require that the backup directory was not created
+      ansible.builtin.assert:
+        that:
+          - not firmware_check_mode_backup_dir.stat.exists
+
+    - name: Clear the recorded OWUT calls before the simulated upgrade
+      community.openwrt.command:
+        cmd: cp /dev/null /root/owut.calls
+      changed_when: false
+
+    - name: Upgrade, or confirm on the second run that nothing is required
+      ansible.builtin.include_role:
+        name: router_firmware_upgrade
+      vars:
+        router_firmware_upgrade_enabled: true
+
+    - name: Read the resulting release
+      community.openwrt.command:
+        cmd: ubus call system board
+      register: firmware_board
+      changed_when: false
+
+    - name: Verify the resulting release
+      ansible.builtin.assert:
+        that:
+          - >-
+            (firmware_board.stdout | from_json).release.version
+            == '25.12.2'

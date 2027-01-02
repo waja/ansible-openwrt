@@ -1,0 +1,95 @@
+# roles/router_firmware_upgrade/tasks/backup.yml
+---
+# An interrupted playbook leaves OWUT running on the router. It would write
+# to the same directory as this run.
+- name: Look for another running upgrade
+  community.openwrt.command:
+    cmd: pgrep -f '[-]-image {{ router_firmware_upgrade_work_dir }}/'
+  register: router_firmware_upgrade_other
+  changed_when: false
+  failed_when: router_firmware_upgrade_other.rc not in [0, 1]
+
+- name: Require that no other upgrade is running
+  ansible.builtin.assert:
+    that:
+      - router_firmware_upgrade_other.rc == 1
+    fail_msg: >-
+      OWUT is already building or installing firmware on this router
+      (processes {{ router_firmware_upgrade_other.stdout_lines
+      | default([]) | join(', ') }}). Wait until it has finished. If this
+      is left from an interrupted playbook run and is not installing, stop
+      the processes with "kill".
+
+- name: Create and check the configuration backup on the router
+  community.openwrt.command:
+    cmd: |
+      set -eo pipefail
+      umask 077
+      dir={{ router_firmware_upgrade_work_dir }}
+      rm -rf "$dir"
+      mkdir "$dir"
+      sysupgrade --create-backup "$dir/backup.tgz" >&2
+      tar -tzf "$dir/backup.tgz" > "$dir/backup.list"
+      grep -q '^etc/config/' "$dir/backup.list"
+      sha256sum "$dir/backup.tgz" | cut -d ' ' -f 1
+    _uses_shell: true
+  register: router_firmware_upgrade_backup
+  changed_when: true
+
+# On x86 and similar targets, sysupgrade copies the backup to the boot
+# partition without checking whether it fits. A truncated copy loses
+# configuration. Reserve 2 MiB because the new kernel may be larger.
+- name: Require space for the configuration on the boot partition
+  community.openwrt.command:
+    cmd: |
+      set -eo pipefail
+      grep -q ' /boot ' /proc/mounts || exit 0
+      size=$(wc -c < {{ router_firmware_upgrade_work_dir }}/backup.tgz)
+      need=$((size / 1024 + 1 + 2048))
+      free=$(df -Pk /boot | awk 'NR == 2 { print $4 }')
+      [ "$free" -ge "$need" ] && exit 0
+      echo "The configuration backup needs $need KiB on /boot," \
+        "but only $free KiB are free. Remove large files from" \
+        "/etc/sysupgrade.conf." >&2
+      exit 1
+    _uses_shell: true
+  changed_when: false
+
+- name: Read the configuration backup
+  community.openwrt.slurp:
+    src: "{{ router_firmware_upgrade_work_dir }}/backup.tgz"
+  register: router_firmware_upgrade_backup_content
+  no_log: true
+
+- name: Choose the backup file on the control node
+  ansible.builtin.set_fact:
+    router_firmware_upgrade_backup_file: >-
+      {{ router_firmware_upgrade_backup_dir }}/{{
+      inventory_hostname | replace('/', '_') }}-{{
+      router_firmware_upgrade_board.release.version }}-{{
+      now(utc=true, fmt='%Y%m%dT%H%M%SZ') }}.tar.gz
+
+- name: Store the configuration backup on the control node
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - "{{ role_path }}/files/save_backup.py"
+      - "{{ router_firmware_upgrade_backup_file }}"
+    stdin: "{{ router_firmware_upgrade_backup_content.content }}"
+  register: router_firmware_upgrade_backup_saved
+  changed_when: true
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: Require an intact backup on the control node
+  ansible.builtin.assert:
+    that:
+      - >-
+        router_firmware_upgrade_backup_saved.stdout | trim
+        == router_firmware_upgrade_backup.stdout | trim
+    fail_msg: >-
+      {{ router_firmware_upgrade_backup_file }} differs from the backup on
+      the router. No firmware was installed.
+    success_msg: >-
+      Configuration backup: {{ router_firmware_upgrade_backup_file }}
