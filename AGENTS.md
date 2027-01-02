@@ -32,7 +32,7 @@ Molecule tests run in Docker against the OpenWrt releases listed in
 - `extensions/molecule/default/` – Molecule scenario for hostname,
   firewall zones, packages, and base services
 - `extensions/molecule/network-static/` – isolated configuration-only
-  tests for static IPv4 settings
+  tests for static IPv4 settings, bridges, and 802.1Q VLAN devices
 - `extensions/molecule/network-dhcp/` – isolated configuration-only
   tests for DHCP client settings and IPv4 DHCP server status
 - `extensions/molecule/firmware-upgrade/` – tests of the firmware upgrade
@@ -46,7 +46,7 @@ Molecule tests run in Docker against the OpenWrt releases listed in
 - `roles/router_packages/` – dynamically installs the default package list
 - `roles/router_base/` – enables core services and removes obsolete config
 - `roles/router_network/` – manages explicitly configured IPv4 interface
-  addressing and DHCP server settings
+  addressing, DHCP server settings, bridges, and 802.1Q VLAN devices
 - `roles/router_snmpd/` – optionally replaces the default SNMP community
   while retaining the package's read-only access mappings
 - `roles/router_librenms/` – deploys pinned LibreNMS scripts and manages
@@ -287,11 +287,14 @@ for release versions, image tags, container names, paths, and CI matrix values.
   `vars:` so they are visible and scoped
 - Do not use `command`/`shell` when a module exists.
 - Group related UCI writes by configuration package in one
-  `community.openwrt.uci` task using `operations` and
-  `autocommit: true`. This commits the package once after all operations
-  succeed, rather than leaving staged changes or committing each option
-  separately. The collection dependency must support `operations`.
-- Keep service reloads/restarts in handlers notified by the successful UCI
+  `community.openwrt.uci` task using `operations`, without
+  `autocommit: true`: for `operations`, it commits the staged changes of
+  all packages, including those of someone else. Commit only the own package
+  (`command: commit` with `config`) in the next task, as `router_network`
+  does for DHCP settings. Do not add the commit to `operations`, because
+  the committed changes then stay staged. Other roles still use
+  `autocommit: true`. The collection dependency must support `operations`.
+- Keep service reloads/restarts in handlers notified by the committing UCI
   task; do not use a generic commit handler because handler execution order
   does not guarantee a commit before every service handler.
 - If a configuration option is optional and cannot cleanly be included in
@@ -414,7 +417,11 @@ Always select dynamically via the fact set by
 - `router_network` owns explicitly listed IPv4 interface addressing
   (`dhcp` or `static`) and optional per-interface DHCP server status via
   `router_network_interfaces.<interface>.dhcp.enabled`. Omitted `dhcp`
-  settings and unlisted interfaces are left untouched.
+  settings and unlisted interfaces are left untouched. It also manages the
+  bridges and 802.1Q devices listed in `router_network_devices`, matching
+  UCI sections by device name. Unlisted devices are left untouched; removal
+  requires `state: absent`. DSA bridge VLANs and bridges with
+  `vlan_filtering: true` are only validated so far.
   Mixed interface modes, DHCPv6, and IPv6 Router Advertisements are out
   of scope.
 - `router_package_audit` is optional because it requires the saved

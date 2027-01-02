@@ -1,0 +1,1577 @@
+# extensions/molecule/network-static/verify.yml
+#
+# Create, update, and remove bridges and 802.1Q devices. These steps change
+# the configuration on every run, so they cannot be part of converge.yml.
+---
+- name: Verify network device management without runtime changes
+  hosts: all
+  gather_facts: false
+  vars:
+    router_network_apply_runtime_changes: false
+  tasks:
+    - name: Include role community.openwrt.init
+      ansible.builtin.include_role:
+        name: community.openwrt.init
+
+    - name: Replace all network devices with devices not made by the role
+      ansible.builtin.raw: |
+        set -e
+        while uci -q delete network.@device[0]; do :; done
+        uci -q batch << 'EOF'
+        add network device
+        set network.@device[-1].name='br-lan'
+        set network.@device[-1].type='bridge'
+        add_list network.@device[-1].ports='eth0'
+        set network.@device[-1].stp='1'
+        add network device
+        set network.@device[-1].name='br-other'
+        set network.@device[-1].type='bridge'
+        add_list network.@device[-1].ports='other0'
+        add network device
+        set network.@device[-1].name='eth9'
+        set network.@device[-1].mtu='1400'
+        commit network
+        EOF
+      changed_when: false
+
+    - name: Preview network devices in check mode
+      ansible.builtin.include_role:
+        name: router_network
+        apply:
+          check_mode: true
+      vars:
+        router_network_devices:
+          - name: br-other
+            type: bridge
+            state: absent
+          - name: br-new
+            type: bridge
+          # Jinja can confuse these names with dictionary methods.
+          - name: items
+            type: bridge
+          - name: keys.5
+            type: 8021q
+            ifname: keys
+            vid: 5
+
+    - name: Read network devices after check mode
+      ansible.builtin.raw: |
+        uci changes network
+        uci show network | grep '@device'
+      register: router_network_devices_state
+      changed_when: false
+
+    - name: Verify network devices after check mode
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_network_devices_state.stdout_lines
+            | map('trim') | list == router_network_expected_devices
+        fail_msg: "{{ router_network_devices_state.stdout_lines }}"
+      vars:
+        router_network_expected_devices:
+          - "network.@device[0]=device"
+          - "network.@device[0].name='br-lan'"
+          - "network.@device[0].type='bridge'"
+          - "network.@device[0].ports='eth0'"
+          - "network.@device[0].stp='1'"
+          - "network.@device[1]=device"
+          - "network.@device[1].name='br-other'"
+          - "network.@device[1].type='bridge'"
+          - "network.@device[1].ports='other0'"
+          - "network.@device[2]=device"
+          - "network.@device[2].name='eth9'"
+          - "network.@device[2].mtu='1400'"
+
+    - name: Update an existing bridge and create further devices
+      ansible.builtin.include_role:
+        name: router_network
+      vars:
+        router_network_devices:
+          - name: br-lan
+            type: bridge
+            ports: [lan1, lan2, wan.69]
+          - name: wan.69
+            type: 8021q
+            ifname: wan
+            vid: 69
+          - name: wan.80
+            type: 8021q
+            ifname: wan
+            vid: 80
+          - name: lan3.80
+            type: 8021q
+            ifname: lan3
+            vid: 80
+          - name: br-guest
+            type: bridge
+            ports: [wan.80, lan3.80]
+          - name: br-empty
+            type: bridge
+            bridge_empty: true
+
+    - name: Read network devices after creation
+      ansible.builtin.raw: |
+        uci changes network
+        uci show network | grep '@device'
+      register: router_network_devices_state
+      changed_when: false
+
+    - name: Verify network devices after creation
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_network_devices_state.stdout_lines
+            | map('trim') | list == router_network_expected_devices
+        fail_msg: "{{ router_network_devices_state.stdout_lines }}"
+      vars:
+        router_network_expected_devices:
+          - "network.@device[0]=device"
+          - "network.@device[0].name='br-lan'"
+          - "network.@device[0].type='bridge'"
+          - "network.@device[0].ports='lan1' 'lan2' 'wan.69'"
+          - "network.@device[0].stp='1'"
+          - "network.@device[1]=device"
+          - "network.@device[1].name='br-other'"
+          - "network.@device[1].type='bridge'"
+          - "network.@device[1].ports='other0'"
+          - "network.@device[2]=device"
+          - "network.@device[2].name='eth9'"
+          - "network.@device[2].mtu='1400'"
+          - "network.@device[3]=device"
+          - "network.@device[3].name='wan.69'"
+          - "network.@device[3].type='8021q'"
+          - "network.@device[3].ifname='wan'"
+          - "network.@device[3].vid='69'"
+          - "network.@device[4]=device"
+          - "network.@device[4].name='wan.80'"
+          - "network.@device[4].type='8021q'"
+          - "network.@device[4].ifname='wan'"
+          - "network.@device[4].vid='80'"
+          - "network.@device[5]=device"
+          - "network.@device[5].name='lan3.80'"
+          - "network.@device[5].type='8021q'"
+          - "network.@device[5].ifname='lan3'"
+          - "network.@device[5].vid='80'"
+          - "network.@device[6]=device"
+          - "network.@device[6].name='br-guest'"
+          - "network.@device[6].type='bridge'"
+          - "network.@device[6].ports='wan.80' 'lan3.80'"
+          - "network.@device[7]=device"
+          - "network.@device[7].name='br-empty'"
+          - "network.@device[7].type='bridge'"
+          - "network.@device[7].bridge_empty='1'"
+
+    - name: Verify network devices are in the configuration file
+      ansible.builtin.raw: |
+        grep -Fq "option name 'br-guest'" /etc/config/network &&
+          grep -Fq "list ports 'lan3.80'" /etc/config/network
+      changed_when: false
+
+    - name: Update and remove network devices
+      ansible.builtin.include_role:
+        name: router_network
+      vars:
+        router_network_devices:
+          - name: br-lan
+            type: bridge
+            ports: [lan1, wan.69]
+          - name: wan.69
+            type: 8021q
+            ifname: wan
+            vid: 70
+          - name: br-guest
+            type: bridge
+            state: absent
+          - name: lan3.80
+            type: 8021q
+            state: absent
+          - name: br-unknown
+            type: bridge
+            state: absent
+          - name: br-empty
+            type: bridge
+            bridge_empty: false
+
+    - name: Read network devices after update and removal
+      ansible.builtin.raw: |
+        uci changes network
+        uci show network | grep '@device'
+      register: router_network_devices_state
+      changed_when: false
+
+    - name: Verify network devices after update and removal
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_network_devices_state.stdout_lines
+            | map('trim') | list == router_network_expected_devices
+        fail_msg: "{{ router_network_devices_state.stdout_lines }}"
+      vars:
+        router_network_expected_devices:
+          - "network.@device[0]=device"
+          - "network.@device[0].name='br-lan'"
+          - "network.@device[0].type='bridge'"
+          - "network.@device[0].ports='lan1' 'wan.69'"
+          - "network.@device[0].stp='1'"
+          - "network.@device[1]=device"
+          - "network.@device[1].name='br-other'"
+          - "network.@device[1].type='bridge'"
+          - "network.@device[1].ports='other0'"
+          - "network.@device[2]=device"
+          - "network.@device[2].name='eth9'"
+          - "network.@device[2].mtu='1400'"
+          - "network.@device[3]=device"
+          - "network.@device[3].name='wan.69'"
+          - "network.@device[3].type='8021q'"
+          - "network.@device[3].ifname='wan'"
+          - "network.@device[3].vid='70'"
+          - "network.@device[4]=device"
+          - "network.@device[4].name='wan.80'"
+          - "network.@device[4].type='8021q'"
+          - "network.@device[4].ifname='wan'"
+          - "network.@device[4].vid='80'"
+          - "network.@device[5]=device"
+          - "network.@device[5].name='br-empty'"
+          - "network.@device[5].type='bridge'"
+          - "network.@device[5].bridge_empty='0'"
+
+    - name: Leave omitted bridge ports and VLAN-aware bridges unchanged
+      ansible.builtin.include_role:
+        name: router_network
+      vars:
+        router_network_devices:
+          - name: br-lan
+            type: bridge
+          - name: br-other
+            type: bridge
+            vlan_filtering: true
+            ports: [other0, other1]
+
+    - name: Read network devices after omitting ports
+      ansible.builtin.raw: |
+        uci changes network
+        uci show network | grep '@device'
+      register: router_network_devices_state
+      changed_when: false
+
+    - name: Verify network devices after omitting ports
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_network_devices_state.stdout_lines
+            | map('trim') | list == router_network_expected_devices
+        fail_msg: "{{ router_network_devices_state.stdout_lines }}"
+      vars:
+        router_network_expected_devices:
+          - "network.@device[0]=device"
+          - "network.@device[0].name='br-lan'"
+          - "network.@device[0].type='bridge'"
+          - "network.@device[0].ports='lan1' 'wan.69'"
+          - "network.@device[0].stp='1'"
+          - "network.@device[1]=device"
+          - "network.@device[1].name='br-other'"
+          - "network.@device[1].type='bridge'"
+          - "network.@device[1].ports='other0'"
+          - "network.@device[2]=device"
+          - "network.@device[2].name='eth9'"
+          - "network.@device[2].mtu='1400'"
+          - "network.@device[3]=device"
+          - "network.@device[3].name='wan.69'"
+          - "network.@device[3].type='8021q'"
+          - "network.@device[3].ifname='wan'"
+          - "network.@device[3].vid='70'"
+          - "network.@device[4]=device"
+          - "network.@device[4].name='wan.80'"
+          - "network.@device[4].type='8021q'"
+          - "network.@device[4].ifname='wan'"
+          - "network.@device[4].vid='80'"
+          - "network.@device[5]=device"
+          - "network.@device[5].name='br-empty'"
+          - "network.@device[5].type='bridge'"
+          - "network.@device[5].bridge_empty='0'"
+
+    - name: Remove all ports with an empty list
+      ansible.builtin.include_role:
+        name: router_network
+      vars:
+        router_network_devices:
+          - name: br-lan
+            type: bridge
+            ports: []
+
+    - name: Read network devices after emptying a bridge
+      ansible.builtin.raw: |
+        uci changes network
+        uci show network | grep '@device'
+      register: router_network_devices_state
+      changed_when: false
+
+    - name: Verify network devices after emptying a bridge
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_network_devices_state.stdout_lines
+            | map('trim') | list == router_network_expected_devices
+        fail_msg: "{{ router_network_devices_state.stdout_lines }}"
+      vars:
+        router_network_expected_devices:
+          - "network.@device[0]=device"
+          - "network.@device[0].name='br-lan'"
+          - "network.@device[0].type='bridge'"
+          - "network.@device[0].stp='1'"
+          - "network.@device[1]=device"
+          - "network.@device[1].name='br-other'"
+          - "network.@device[1].type='bridge'"
+          - "network.@device[1].ports='other0'"
+          - "network.@device[2]=device"
+          - "network.@device[2].name='eth9'"
+          - "network.@device[2].mtu='1400'"
+          - "network.@device[3]=device"
+          - "network.@device[3].name='wan.69'"
+          - "network.@device[3].type='8021q'"
+          - "network.@device[3].ifname='wan'"
+          - "network.@device[3].vid='70'"
+          - "network.@device[4]=device"
+          - "network.@device[4].name='wan.80'"
+          - "network.@device[4].type='8021q'"
+          - "network.@device[4].ifname='wan'"
+          - "network.@device[4].vid='80'"
+          - "network.@device[5]=device"
+          - "network.@device[5].name='br-empty'"
+          - "network.@device[5].type='bridge'"
+          - "network.@device[5].bridge_empty='0'"
+
+    - name: Verify a section with another type is not converted
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: br-other
+                type: 8021q
+                ifname: wan
+                vid: 5
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Reject ambiguous or conflicting existing network devices'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Verify a section without a type is not removed
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: eth9
+                type: bridge
+                state: absent
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Reject ambiguous or conflicting existing network devices'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Verify ports of an unlisted bridge are not taken over
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: br-new
+                type: bridge
+                ports:
+                  - other0
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Reject ports that belong to another existing bridge'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Verify a removed device cannot stay a bridge port
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: wan.69
+                type: 8021q
+                state: absent
+              - name: br-lan
+                type: bridge
+                ports:
+                  - wan.69
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Validate that no device depends on a device to be removed'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Verify a removed device cannot stay a port of a kept port list
+      block:
+        - name: Add an existing VLAN device to an existing bridge
+          community.openwrt.uci:
+            command: set
+            key: network.@device[0].ports
+            value:
+              - wan.80
+            autocommit: true
+
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: br-lan
+                type: bridge
+              - name: wan.80
+                type: 8021q
+                state: absent
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Reject removal of devices that other devices still use'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Verify a removed device cannot stay a VLAN parent
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: br-empty
+                type: bridge
+                state: absent
+              - name: br-empty.5
+                type: 8021q
+                ifname: br-empty
+                vid: 5
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Validate that no device depends on a device to be removed'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Verify unknown device keys are rejected
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: br-new
+                type: bridge
+                port:
+                  - lan8
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Validate network device definitions'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Verify names longer than 15 characters are rejected
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: br-0123456789abc
+                type: bridge
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Validate network device definitions'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Read network devices after rejected definitions
+      ansible.builtin.raw: |
+        uci changes network
+        uci show network | grep '@device'
+      register: router_network_devices_state
+      changed_when: false
+
+    - name: Verify network devices after rejected definitions
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_network_devices_state.stdout_lines
+            | map('trim') | list == router_network_expected_devices
+        fail_msg: "{{ router_network_devices_state.stdout_lines }}"
+      vars:
+        router_network_expected_devices:
+          - "network.@device[0]=device"
+          - "network.@device[0].name='br-lan'"
+          - "network.@device[0].type='bridge'"
+          - "network.@device[0].stp='1'"
+          - "network.@device[0].ports='wan.80'"
+          - "network.@device[1]=device"
+          - "network.@device[1].name='br-other'"
+          - "network.@device[1].type='bridge'"
+          - "network.@device[1].ports='other0'"
+          - "network.@device[2]=device"
+          - "network.@device[2].name='eth9'"
+          - "network.@device[2].mtu='1400'"
+          - "network.@device[3]=device"
+          - "network.@device[3].name='wan.69'"
+          - "network.@device[3].type='8021q'"
+          - "network.@device[3].ifname='wan'"
+          - "network.@device[3].vid='70'"
+          - "network.@device[4]=device"
+          - "network.@device[4].name='wan.80'"
+          - "network.@device[4].type='8021q'"
+          - "network.@device[4].ifname='wan'"
+          - "network.@device[4].vid='80'"
+          - "network.@device[5]=device"
+          - "network.@device[5].name='br-empty'"
+          - "network.@device[5].type='bridge'"
+          - "network.@device[5].bridge_empty='0'"
+
+    - name: Turn off VLAN filtering on an existing bridge
+      block:
+        - name: Enable VLAN filtering outside of the role
+          community.openwrt.uci:
+            command: set
+            key: network.@device[0].vlan_filtering
+            value: '1'
+            autocommit: true
+
+        - name: Apply a bridge without VLAN filtering
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: br-lan
+                type: bridge
+                vlan_filtering: false
+
+        - name: Read the stored VLAN filtering setting
+          community.openwrt.uci:
+            command: get
+            key: network.@device[0].vlan_filtering
+          register: router_network_vlan_filtering
+          changed_when: false
+
+        - name: Verify VLAN filtering is turned off
+          ansible.builtin.assert:
+            that:
+              - router_network_vlan_filtering.result == '0'
+
+    - name: Add existing VLAN devices that depend on each other
+      ansible.builtin.raw: |
+        uci -q batch << 'EOF'
+        add network device
+        set network.@device[-1].name='outer'
+        set network.@device[-1].type='8021q'
+        set network.@device[-1].ifname='uplink'
+        set network.@device[-1].vid='10'
+        add network device
+        set network.@device[-1].name='inner'
+        set network.@device[-1].type='8021q'
+        set network.@device[-1].ifname='outer'
+        set network.@device[-1].vid='20'
+        add network device
+        set network.@device[-1].name='no-vid-a'
+        set network.@device[-1].type='8021q'
+        set network.@device[-1].ifname='uplink'
+        add network device
+        set network.@device[-1].name='no-vid-b'
+        set network.@device[-1].type='8021q'
+        set network.@device[-1].ifname='uplink'
+        commit network
+        EOF
+      changed_when: false
+
+    - name: Verify the parent of an unlisted VLAN device stays
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: outer
+                type: 8021q
+                state: absent
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Reject removal of devices that other devices still use'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Verify the VLAN of an unlisted device is not duplicated
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: outer-alt
+                type: 8021q
+                ifname: uplink
+                vid: 10
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Reject duplicate effective 802.1Q parent and VLAN IDs'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Verify VLAN cycles through unlisted devices are rejected
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: outer
+                type: 8021q
+                ifname: inner
+                vid: 10
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Reject cyclic network device dependencies'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Verify device names with a colon are rejected
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: 'vlan:69'
+                type: bridge
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Validate network device definitions'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Verify device names with non-ASCII characters are rejected
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: br-gäste
+                type: bridge
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Validate network device definitions'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Verify a dot is rejected as a device name
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: '.'
+                type: bridge
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Validate network device definitions'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Replace VLAN devices despite unrelated ones without a VLAN ID
+      ansible.builtin.include_role:
+        name: router_network
+      vars:
+        router_network_devices:
+          - name: outer
+            type: 8021q
+            state: absent
+          - name: outer-new
+            type: 8021q
+            ifname: uplink
+            vid: 10
+          - name: inner
+            type: 8021q
+            ifname: outer-new
+            vid: 20
+
+    - name: Read the replaced VLAN devices
+      ansible.builtin.raw: |
+        uci changes network
+        uci show network |
+          grep -E "\\.name='(outer|inner|no-vid)|\\.ifname='outer"
+      register: router_network_replaced_vlans
+      changed_when: false
+
+    - name: Verify the replaced VLAN devices
+      ansible.builtin.assert:
+        that:
+          - >-
+            router_network_replaced_vlans.stdout_lines | map('trim')
+            | map('regex_replace', '^.*\\]\\.', '') | sort
+            == ["ifname='outer-new'", "name='inner'", "name='no-vid-a'",
+                "name='no-vid-b'", "name='outer-new'"]
+        fail_msg: "{{ router_network_replaced_vlans.stdout_lines }}"
+
+    - name: Add an existing bridge with a VLAN device as its port
+      ansible.builtin.raw: |
+        uci -q batch << 'EOF'
+        add network device
+        set network.@device[-1].name='vloop'
+        set network.@device[-1].type='8021q'
+        set network.@device[-1].ifname='uplink'
+        set network.@device[-1].vid='30'
+        add network device
+        set network.@device[-1].name='br-loop'
+        set network.@device[-1].type='bridge'
+        add_list network.@device[-1].ports='vloop'
+        commit network
+        EOF
+      changed_when: false
+
+    - name: Verify a missing VLAN ID counts as VLAN 1
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: vlan-one
+                type: 8021q
+                ifname: uplink
+                vid: 1
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Reject duplicate effective 802.1Q parent and VLAN IDs'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Verify cycles through an existing bridge port are rejected
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: vloop
+                type: 8021q
+                ifname: br-loop
+                vid: 30
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Reject cyclic network device dependencies'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Verify cycles through an implicit VLAN device are rejected
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: outer-new
+                type: 8021q
+                ifname: outer-new.10
+                vid: 40
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Reject cyclic network device dependencies'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Move a VLAN device from a bridge port onto the bridge
+      ansible.builtin.include_role:
+        name: router_network
+      vars:
+        router_network_devices:
+          - name: br-loop
+            type: bridge
+            ports: []
+          - name: vloop
+            type: 8021q
+            ifname: br-loop
+            vid: 30
+
+    - name: Read the moved VLAN device
+      ansible.builtin.raw: |
+        uci show network | grep -E "\\.(ifname|ports)='(br-loop|vloop)'"
+      register: router_network_moved_vlan
+      changed_when: false
+
+    - name: Verify the moved VLAN device
+      ansible.builtin.assert:
+        that:
+          - router_network_moved_vlan.stdout_lines | length == 1
+          - "\".ifname='br-loop'\" in router_network_moved_vlan.stdout"
+        fail_msg: "{{ router_network_moved_vlan.stdout_lines }}"
+
+    - name: Add existing bridges with VLAN devices as ports
+      ansible.builtin.raw: |
+        uci -q batch << 'EOF'
+        add network device
+        set network.@device[-1].name='vkeep'
+        set network.@device[-1].type='8021q'
+        set network.@device[-1].ifname='uplink'
+        set network.@device[-1].vid='50'
+        add network device
+        set network.@device[-1].name='br-keep'
+        set network.@device[-1].type='bridge'
+        add_list network.@device[-1].ports='vkeep'
+        add network device
+        set network.@device[-1].name='vgone'
+        set network.@device[-1].type='8021q'
+        set network.@device[-1].ifname='uplink'
+        set network.@device[-1].vid='51'
+        add network device
+        set network.@device[-1].name='br-gone'
+        set network.@device[-1].type='bridge'
+        add_list network.@device[-1].ports='vgone'
+        commit network
+        EOF
+      changed_when: false
+
+    - name: Verify a port of an unlisted bridge is not removed
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: vkeep
+                type: 8021q
+                state: absent
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Reject removal of devices that other devices still use'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Verify a port of a skipped VLAN-aware bridge is not removed
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: br-keep
+                type: bridge
+                ports: []
+                vlan_filtering: true
+              - name: vkeep
+                type: 8021q
+                state: absent
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Reject removal of devices that other devices still use'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Add existing devices that use implicit VLAN devices
+      ansible.builtin.raw: |
+        uci -q batch << 'EOF'
+        add network device
+        set network.@device[-1].name='vbase'
+        set network.@device[-1].type='8021q'
+        set network.@device[-1].ifname='uplink'
+        set network.@device[-1].vid='60'
+        add network device
+        set network.@device[-1].name='br-implicit'
+        set network.@device[-1].type='bridge'
+        set network.@device[-1].ifname='vbase.10 vbase.11.20'
+        set network.implicit=interface
+        set network.implicit.proto='none'
+        set network.implicit.device='uplink.70'
+        set network.legacy=interface
+        set network.legacy.type='bridge'
+        set network.legacy.ifname='uplink.71 lan9'
+        set network.disabled=interface
+        set network.disabled.disabled='1'
+        set network.disabled.device='uplink.72'
+        set network.stale=interface
+        set network.stale.proto='none'
+        set network.stale.device='uplink'
+        set network.stale.ifname='uplink.73'
+        set network.nodevice=interface
+        set network.nodevice.proto='none'
+        commit network
+        EOF
+      changed_when: false
+
+    - name: Verify the base of an implicit VLAN port is not removed
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: vbase
+                type: 8021q
+                state: absent
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Reject removal of devices that other devices still use'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Verify the base of an implicit VLAN parent is not removed
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: vbase
+                type: 8021q
+                state: absent
+              - name: br-implicit
+                type: bridge
+                ports: []
+              - name: vchild
+                type: 8021q
+                ifname: vbase.10
+                vid: 61
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Reject removal of devices that other devices still use'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Verify the VLAN of an implicit port is not duplicated
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: vduplicate
+                type: 8021q
+                ifname: vbase
+                vid: 10
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Reject duplicate effective 802.1Q parent and VLAN IDs'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Verify the lower VLAN of a stacked port is not duplicated
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: vduplicate
+                type: 8021q
+                ifname: vbase
+                vid: 11
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Reject duplicate effective 802.1Q parent and VLAN IDs'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Verify a declared port does not duplicate an existing VLAN
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: br-duplicate
+                type: bridge
+                ports:
+                  - uplink.60.5
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Reject duplicate effective 802.1Q parent and VLAN IDs'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Verify the VLAN of an interface device is not duplicated
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: vduplicate
+                type: 8021q
+                ifname: uplink
+                vid: 70
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Reject duplicate effective 802.1Q parent and VLAN IDs'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Verify the VLAN of a legacy bridge interface is not duplicated
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: vduplicate
+                type: 8021q
+                ifname: uplink
+                vid: 71
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Reject duplicate effective 802.1Q parent and VLAN IDs'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Verify ports of a legacy bridge interface are not taken over
+      block:
+        - name: Apply network devices expected to be rejected
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: br-new
+                type: bridge
+                ports:
+                  - lan9
+
+        - name: Fail if the network devices are accepted
+          ansible.builtin.fail:
+            msg: The invalid network devices were accepted.
+      rescue:
+        - name: Verify the expected check rejected the network devices
+          ansible.builtin.assert:
+            that:
+              - >-
+                ansible_failed_task.name ==
+                'Reject ports that belong to another existing bridge'
+            fail_msg: >-
+              The network devices failed for an unexpected reason:
+              {{ ansible_failed_task.name }}.
+
+    - name: Create VLAN devices that only unused interface options name
+      ansible.builtin.include_role:
+        name: router_network
+      vars:
+        router_network_devices:
+          - name: vdisabled
+            type: 8021q
+            ifname: uplink
+            vid: 72
+          - name: vstale
+            type: 8021q
+            ifname: uplink
+            vid: 73
+
+    - name: Create a bridge with port names that only look like VLANs
+      ansible.builtin.include_role:
+        name: router_network
+      vars:
+        router_network_devices:
+          - name: br-stations
+            type: bridge
+            ports:
+              - wlan0.sta1
+              - wlan0.sta2
+
+    - name: Remove the base of an implicit VLAN port with the port
+      ansible.builtin.include_role:
+        name: router_network
+      vars:
+        router_network_devices:
+          - name: br-implicit
+            type: bridge
+            ports: []
+          - name: vbase
+            type: 8021q
+            state: absent
+
+    - name: Verify the base of the implicit VLAN port is removed
+      ansible.builtin.raw: |
+        ! uci show network | grep vbase
+      changed_when: false
+
+    - name: Write VLAN filtering to a bridge that does not set it
+      ansible.builtin.include_role:
+        name: router_network
+      vars:
+        router_network_devices:
+          - name: br-keep
+            type: bridge
+            vlan_filtering: false
+
+    - name: Read the bridge from the configuration file
+      ansible.builtin.raw: |
+        sed -n "/option name 'br-keep'/,/^$/p" /etc/config/network
+      register: router_network_kept_bridge
+      changed_when: false
+
+    - name: Verify the stored bridge settings
+      ansible.builtin.assert:
+        that:
+          - "\"option vlan_filtering '0'\" in router_network_kept_bridge.stdout"
+          - "\"list ports 'vkeep'\" in router_network_kept_bridge.stdout"
+        fail_msg: "{{ router_network_kept_bridge.stdout_lines }}"
+
+    - name: Remove devices that no bridge uses as a port after this run
+      ansible.builtin.include_role:
+        name: router_network
+      vars:
+        router_network_devices:
+          - name: br-keep
+            type: bridge
+            ports: []
+          - name: vkeep
+            type: 8021q
+            state: absent
+          - name: br-gone
+            type: bridge
+            state: absent
+          - name: vgone
+            type: 8021q
+            state: absent
+
+    - name: Read the remaining devices
+      ansible.builtin.raw: |
+        uci changes network
+        uci show network | grep -E "(vkeep|br-keep|vgone|br-gone)'"
+        grep -E "(vkeep|br-keep|vgone|br-gone)'" /etc/config/network
+      register: router_network_remaining_devices
+      changed_when: false
+
+    - name: Verify only the emptied bridge remains
+      ansible.builtin.assert:
+        that:
+          - router_network_remaining_devices.stdout_lines | length == 2
+          - "\".name='br-keep'\" in router_network_remaining_devices.stdout"
+          - >-
+            "option name 'br-keep'" in router_network_remaining_devices.stdout
+        fail_msg: "{{ router_network_remaining_devices.stdout_lines }}"
+
+    - name: Stage an unrelated change and read the network configuration
+      ansible.builtin.raw: |
+        uci set network.loopback.metric='7'
+        uci changes network
+        cat /etc/config/network
+      register: router_network_before_failure
+      changed_when: false
+
+    - name: Verify a failed run leaves nothing behind
+      block:
+        - name: Remove a bridge and configure a missing interface
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_interface_mode: dhcp
+            router_network_interfaces:
+              missing: {}
+            router_network_devices:
+              - name: br-keep
+                type: bridge
+                state: absent
+
+        - name: Fail if the missing interface is accepted
+          ansible.builtin.fail:
+            msg: The missing interface was accepted
+      rescue:
+        - name: Verify the role reported the failure
+          ansible.builtin.assert:
+            that: >-
+              ansible_failed_task.name
+              == 'Report network configuration failure'
+            fail_msg: "{{ ansible_failed_result.msg | default('') }}"
+
+    - name: Read the network configuration after the failed run
+      ansible.builtin.raw: |
+        uci changes network
+        cat /etc/config/network
+        ls -d /tmp/router-network-staged 2>/dev/null || true
+      register: router_network_after_failure
+      changed_when: false
+
+    - name: Verify only the unrelated change is still staged
+      ansible.builtin.assert:
+        that:
+          - >-
+            "network.loopback.metric='7'" in
+            router_network_before_failure.stdout
+          - >-
+            router_network_after_failure.stdout
+            == router_network_before_failure.stdout
+        fail_msg: "{{ router_network_after_failure.stdout_lines }}"
+
+    - name: Verify a link in place of the copy is refused
+      block:
+        - name: Put a link in place of the copy
+          ansible.builtin.raw: |
+            ln -s /tmp/router-network-target /tmp/router-network-staged
+          changed_when: false
+
+        - name: Remove a bridge while the link exists
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: br-keep
+                type: bridge
+                state: absent
+
+        - name: Fail if the role continues
+          ansible.builtin.fail:
+            msg: The role continued without saving the staged changes
+      rescue:
+        - name: Verify the role stopped before changing anything
+          ansible.builtin.assert:
+            that: >-
+              ansible_failed_task.name
+              == 'Save network changes that are already staged'
+            fail_msg: "{{ ansible_failed_result.msg | default('') }}"
+
+    - name: Read the network configuration after refusing the link
+      ansible.builtin.raw: |
+        [ ! -e /tmp/router-network-target ] || echo 'link was followed'
+        rm -f /tmp/router-network-staged
+        uci changes network
+        cat /etc/config/network
+      register: router_network_after_link
+      changed_when: false
+
+    - name: Verify the refused link changed nothing
+      ansible.builtin.assert:
+        that: >-
+          router_network_after_link.stdout
+          == router_network_before_failure.stdout
+        fail_msg: "{{ router_network_after_link.stdout_lines }}"
+
+    - name: Verify a copy from an interrupted run is kept
+      block:
+        - name: Leave a copy as an interrupted run does
+          ansible.builtin.raw: |
+            mkdir /tmp/router-network-staged
+            echo saved > /tmp/router-network-staged/network
+          changed_when: false
+
+        - name: Remove a bridge after an interrupted run
+          ansible.builtin.include_role:
+            name: router_network
+          vars:
+            router_network_devices:
+              - name: br-keep
+                type: bridge
+                state: absent
+
+        - name: Fail if the role continues
+          ansible.builtin.fail:
+            msg: The role continued without saving the staged changes
+      rescue:
+        - name: Verify the role stopped before changing anything
+          ansible.builtin.assert:
+            that: >-
+              ansible_failed_task.name
+              == 'Save network changes that are already staged'
+            fail_msg: "{{ ansible_failed_result.msg | default('') }}"
+
+    - name: Read the network configuration after the refused run
+      ansible.builtin.raw: |
+        grep -qx saved /tmp/router-network-staged/network ||
+          echo 'copy was changed'
+        rm -rf /tmp/router-network-staged
+        uci changes network
+        cat /etc/config/network
+      register: router_network_after_refusal
+      changed_when: false
+
+    - name: Verify the refused run kept the copy and changed nothing
+      ansible.builtin.assert:
+        that: >-
+          router_network_after_refusal.stdout
+          == router_network_before_failure.stdout
+        fail_msg: "{{ router_network_after_refusal.stdout_lines }}"
+
+    - name: Discard the unrelated change
+      ansible.builtin.raw: uci revert network
+      changed_when: false
+
+    - name: Stage a firewall change and a leftover of an interrupted run
+      ansible.builtin.raw: |
+        uci set firewall.@defaults[0].test='staged'
+        uci set dhcp.lan.ignore='1'
+      changed_when: false
+
+    - name: Change a device, an interface, and a DHCP setting
+      ansible.builtin.include_role:
+        name: router_network
+      vars:
+        router_network_interface_mode: static
+        router_network_interfaces:
+          lan:
+            ipaddr: 192.0.2.9
+            netmask: 255.255.255.0
+            dhcp:
+              enabled: false
+        router_network_devices:
+          - name: br-commit
+            type: bridge
+
+    - name: Read staged changes and the changed settings
+      ansible.builtin.raw: |
+        uci changes
+        uci get network.@device[-1].name
+        uci get network.lan.ipaddr
+        uci get dhcp.lan.ignore
+      register: router_network_committed
+      changed_when: false
+
+    - name: Verify only the changes of the role are committed
+      ansible.builtin.assert:
+        that:
+          - router_network_committed.stdout_lines | length == 4
+          - >-
+            router_network_committed.stdout_lines[0]
+            is match("firewall[.].*[.]test='staged'")
+          - >-
+            router_network_committed.stdout_lines[1:]
+            == ['br-commit', '192.0.2.9', '1']
+        fail_msg: "{{ router_network_committed.stdout_lines }}"
+
+    - name: Discard the firewall change
+      ansible.builtin.raw: uci revert firewall
+      changed_when: false

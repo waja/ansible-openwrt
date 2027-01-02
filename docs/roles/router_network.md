@@ -2,7 +2,8 @@
 
 The `router_network` role configures IPv4 addressing on explicitly
 listed OpenWrt network interface sections. It can also enable or disable
-the IPv4 DHCP server for each listed interface. Unlisted interfaces are
+the IPv4 DHCP server for each listed interface, and create, update, or
+remove bridges and 802.1Q VLAN devices. Unlisted interfaces and devices are
 left untouched.
 
 **Caution:** Interface changes can interrupt connectivity. Make sure you
@@ -24,6 +25,7 @@ ansible-playbook -i inventory.ini playbooks/site.yml \
 | --- | --- | --- |
 | `router_network_interface_mode` | `dhcp` | Addressing mode for every listed interface: `dhcp` or `static` |
 | `router_network_interfaces` | `{}` | Mapping of existing interface section names to settings |
+| `router_network_devices` | `[]` | Bridges and 802.1Q VLAN devices, see [below](#bridges-and-8021q-vlan-devices) |
 | `router_network_interfaces_names` | not set | Optional list of physical interface MAC-to-name mappings |
 
 The default empty mapping makes no interface changes. Only list interfaces
@@ -70,8 +72,8 @@ gateway and DNS servers. Omit `gateway` to remove a configured gateway,
 and omit `dns` to remove configured DNS servers. Addresses are validated
 as IPv4 values, and the netmask must be contiguous.
 
-Interface changes are committed through one UCI transaction and notify
-the network reload handler.
+Interface and device changes are committed through one UCI transaction and
+notify the network reload handler.
 
 ## Configure the IPv4 DHCP server
 
@@ -229,41 +231,97 @@ refuses to rename interfaces that are up. Configure the MAC mapping and reboot
 the router to apply it. The boot-time service runs before netifd brings the
 interfaces up, so no manual shutdown of the interfaces is needed.
 
-## Declarative topology schema (validation foundation)
+## Bridges and 802.1Q VLAN devices
 
-Two optional lists define the intended input model for wired network
-topology. This initial implementation validates their structure before
-applying existing interface configuration; it does not yet create or
-modify network devices or DSA bridge VLAN entries.
-
-`router_network_devices` accepts bridge and ordinary 802.1Q VLAN devices:
+`router_network_devices` lists the bridges and ordinary 802.1Q VLAN devices
+that the role creates, updates, or removes in `/etc/config/network`:
 
 ```yaml
 router_network_devices:
   - name: br-lan
     type: bridge
-    vlan_filtering: true
     ports:
       - lan1
       - lan2
+      - wan.69
   - name: wan.69
     type: 8021q
     ifname: wan
     vid: 69
+  - name: br-guest
+    type: bridge
+    bridge_empty: true
+  - name: br-old
+    type: bridge
+    state: absent
 ```
 
-Bridge ports are optional, allowing empty bridges. The optional
-`vlan_filtering` flag must be boolean; it must be `true` when bridge VLAN
-entries are defined for that bridge. Both topology variables and all
-nested bridge/VLAN `ports` values must be lists. An 802.1Q device requires
-a parent `ifname` and an integer VLAN ID from 1 through 4094. Its name must
-differ from its parent, and each parent/VLAN ID pair must be unique. When
-an 802.1Q parent is itself declared as an 802.1Q device, declare that
-parent before its child in `router_network_devices`. This ordering
-prevents cyclic VLAN parent dependencies while allowing nested VLAN
-devices. Device names must be unique, as must the member ports within
-each bridge. A physical port may belong to only one bridge. Device and
-interface names are case-sensitive.
+| Key | Applies to | Purpose |
+| --- | --- | --- |
+| `name` | all | Device name, 1 to 15 ASCII characters without whitespace, slashes, or colons; `.` and `..` are invalid |
+| `type` | all | `bridge` or `8021q` |
+| `state` | all | `present` (default) or `absent` |
+| `ports` | `bridge` | Complete list of member ports; `[]` removes all ports |
+| `bridge_empty` | `bridge` | Bring the bridge up even without any port |
+| `vlan_filtering` | `bridge` | `false` turns VLAN filtering off; `true` is only validated so far, see below |
+| `ifname` | `8021q` | Parent device, required unless `state: absent` |
+| `vid` | `8021q` | VLAN ID from 1 through 4094, required unless `state: absent` |
+
+Without `bridge_empty: true`, OpenWrt does not bring up a bridge until it has
+a port, for example one attached by the wireless configuration.
+
+### Which configuration the role changes
+
+- Devices are matched by `name`. An existing `config device` section with
+  that name and type is updated in place, including the shipped `br-lan`.
+  Otherwise a new section is created.
+- Only the listed keys are written. Omit `ports`, `bridge_empty`, or
+  `vlan_filtering` to leave the existing value untouched. Other options of
+  the section, such as an MTU or STP setting, always stay untouched.
+- Devices that are not listed stay untouched. Deleting an entry from the
+  list therefore does not remove the device; set `state: absent` instead.
+- The role stops before changing anything if several sections share a listed
+  name, if the existing section has a different type, or if a declared port
+  already belongs to another bridge, including an interface with the legacy
+  `type: bridge`. It also refuses to remove a device that an existing bridge
+  or VLAN device would still use, to duplicate an existing parent and VLAN
+  ID, and to make a device depend on itself through other devices. If a port,
+  parent, or interface uses a name such as `lan.10` without its own device
+  section, that counts as VLAN 10 on `lan`. To move a port, also list the
+  other bridge with its new `ports`.
+- If writing the settings fails partway, the role discards its own changes and
+  stops. Other uncommitted changes in `network` stay staged. If a run is
+  interrupted while writing, the next run stops and explains how to check
+  the copy of these changes in `/tmp/router-network-staged/network`.
+
+**Caution:** `ports` replaces the current port list. If you manage the router
+through `br-lan`, a missing port can lock you out. `vlan_filtering: false` on
+a bridge that has bridge VLANs puts all its ports into one network. The role
+does not check whether an interface still uses a device that you remove, and
+it does not yet bind interfaces to devices: the `device` option of an
+interface has to be set separately.
+
+Remove or change such an interface before you remove its device. Otherwise,
+OpenWrt keeps the device running, including its traffic, until the interface
+is gone or the network service restarts.
+
+### Validation rules
+
+An 802.1Q device's name must differ from its parent, and each parent/VLAN ID
+pair must be unique. When an 802.1Q parent is itself declared as an 802.1Q
+device, declare that parent before its child in `router_network_devices`.
+This ordering prevents cyclic VLAN parent dependencies while allowing nested
+VLAN devices. Device names must be unique, as must the member ports within
+each bridge. A port may belong to only one bridge, and a device with
+`state: absent` cannot be used as a port or parent. Device and interface
+names are case-sensitive. Unknown keys are rejected.
+
+## Bridge VLANs (validation only)
+
+**Important:** The role validates DSA bridge VLANs but does not configure
+them yet. Bridges with `vlan_filtering: true` are therefore left unchanged as
+well, because without their VLANs all ports would share one network. The role
+reports each bridge it skips.
 
 `router_network_bridge_vlans` describes DSA bridge VLAN membership using
 explicit semantics rather than UCI's compact port notation:
@@ -288,6 +346,3 @@ entry. Modes are `tagged` or `untagged`; PVID membership must be untagged.
 Multiple access ports may be marked as PVID in the same VLAN, but each
 bridge port may be marked as PVID in only one VLAN. The optional `local`
 flag must be boolean.
-
-**Important:** These topology variables are validation-only in this
-implementation step. They do not yet configure the router's topology.

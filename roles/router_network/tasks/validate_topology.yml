@@ -14,19 +14,33 @@
       - item is mapping
       - item.name is defined
       - item.name is string
-      - item.name | length > 0
+      - item.name is match('^[!-.0-9;-~]{1,15}\Z')
+      - item.name not in ['.', '..']
       - item.type is defined
       - item.type in ['bridge', '8021q']
+      - item.state | default('present') in ['present', 'absent']
+      - >-
+        item.keys() | difference(
+          ['name', 'type', 'state'] + (
+            ['ports', 'bridge_empty', 'vlan_filtering']
+            if item.type == 'bridge' else ['ifname', 'vid']
+          )
+        ) | length == 0
       - >-
         item.type != 'bridge' or
         (item.ports is not defined or
          (item.ports | type_debug) == 'list')
       - >-
         item.type != 'bridge' or
+        item.bridge_empty is not defined or
+        item.bridge_empty is boolean
+      - >-
+        item.type != 'bridge' or
         item.vlan_filtering is not defined or
         item.vlan_filtering is boolean
       - >-
         item.type != '8021q' or
+        item.state | default('present') == 'absent' or
         (item.ifname is defined and item.ifname is string and
          item.ifname | length > 0 and
          item.name != item.ifname and
@@ -34,9 +48,13 @@
          item.vid is not boolean and
          item.vid >= 1 and item.vid <= 4094)
     fail_msg: >-
-      Each network device needs a non-empty name and a supported type
-      ('bridge' or '8021q'). Bridges may define a list of ports;
-      802.1Q devices require a parent ifname and an integer VID from 1 to 4094.
+      Each network device needs a supported type ('bridge' or '8021q') and a
+      name of 1 to 15 ASCII characters without whitespace, slashes, or colons;
+      '.' and '..' are not valid device names. The optional
+      state is 'present' or 'absent'. Bridges may define a list of ports and
+      the booleans bridge_empty and vlan_filtering; 802.1Q devices require a
+      parent ifname and an integer VID from 1 to 4094. Other keys are not
+      supported.
   loop: "{{ router_network_devices }}"
   loop_control:
     label: "{{ item.name | default('unnamed') }}"
@@ -52,11 +70,39 @@
     fail_msg: "router_network_devices contains duplicate device names."
   when: router_network_devices | length > 0
 
+- name: Separate network devices to configure from devices to remove
+  ansible.builtin.set_fact:
+    router_network_present_devices: >-
+      {{ [{'state': 'present'}] | product(router_network_devices)
+         | map('ansible.builtin.combine')
+         | selectattr('state', 'equalto', 'present') | list }}
+    router_network_absent_devices: >-
+      {{ router_network_devices | selectattr('state', 'defined')
+         | selectattr('state', 'equalto', 'absent') | list }}
+  changed_when: false
+
+- name: Validate that no device depends on a device to be removed
+  ansible.builtin.assert:
+    that:
+      - item.ifname | default('') not in router_network_absent_device_names
+      - >-
+        item.ports | default([])
+        | intersect(router_network_absent_device_names) | length == 0
+    fail_msg: >-
+      Network device '{{ item.name }}' uses a device that is declared with
+      state 'absent' as its parent or port.
+  vars:
+    router_network_absent_device_names: >-
+      {{ router_network_absent_devices | map(attribute='name') | list }}
+  loop: "{{ router_network_present_devices }}"
+  loop_control:
+    label: "{{ item.name }}"
+
 - name: Validate unique 802.1Q parent and VLAN IDs
   ansible.builtin.assert:
     that:
       - >-
-        (router_network_devices
+        (router_network_present_devices
          | selectattr('type', 'equalto', '8021q')
          | selectattr('ifname', 'equalto', item.ifname)
          | selectattr('vid', 'equalto', item.vid)
@@ -65,7 +111,7 @@
       802.1Q device '{{ item.name }}' duplicates the parent interface
       and VLAN ID of another 802.1Q device.
   loop: >-
-    {{ router_network_devices
+    {{ router_network_present_devices
        | selectattr('type', 'equalto', '8021q') | list }}
   loop_control:
     label: "{{ item.name }}"
@@ -74,22 +120,22 @@
   ansible.builtin.assert:
     that:
       - >-
-        (router_network_devices
+        (router_network_present_devices
          | selectattr('name', 'equalto', item.ifname)
          | selectattr('type', 'equalto', '8021q')
          | list | length == 0)
         or
-        (router_network_devices
+        (router_network_present_devices
          | map(attribute='name') | list).index(item.ifname)
         <
-        (router_network_devices
+        (router_network_present_devices
          | map(attribute='name') | list).index(item.name)
     fail_msg: >-
       802.1Q parent '{{ item.ifname }}' must be declared before child
       '{{ item.name }}' when both devices are in router_network_devices.
       This ordering prevents cyclic VLAN parent dependencies.
   loop: >-
-    {{ router_network_devices
+    {{ router_network_present_devices
        | selectattr('type', 'equalto', '8021q') | list }}
   loop_control:
     label: "{{ item.name }}"
@@ -111,7 +157,7 @@
       Bridge '{{ item.name }}' must contain a list of non-empty string ports
       and cannot contain itself as a port.
   loop: >-
-    {{ router_network_devices
+    {{ router_network_present_devices
        | selectattr('type', 'equalto', 'bridge') | list }}
   loop_control:
     label: "{{ item.name }}"
@@ -124,7 +170,7 @@
         item.ports | unique(case_sensitive=true) | list | length
     fail_msg: "Bridge '{{ item.name }}' contains duplicate port names."
   loop: >-
-    {{ router_network_devices
+    {{ router_network_present_devices
        | selectattr('type', 'equalto', 'bridge')
        | selectattr('ports', 'defined') | list }}
   loop_control:
@@ -134,12 +180,12 @@
   ansible.builtin.assert:
     that:
       - >-
-        (router_network_devices
+        (router_network_present_devices
          | selectattr('type', 'equalto', 'bridge')
          | selectattr('ports', 'defined')
          | map(attribute='ports') | flatten | length)
         ==
-        (router_network_devices
+        (router_network_present_devices
          | selectattr('type', 'equalto', 'bridge')
          | selectattr('ports', 'defined')
          | map(attribute='ports') | flatten
@@ -147,7 +193,7 @@
     fail_msg: >-
       A physical port cannot be assigned to more than one bridge.
   when: >-
-    (router_network_devices
+    (router_network_present_devices
      | selectattr('type', 'equalto', 'bridge')
      | selectattr('ports', 'defined')
      | map(attribute='ports') | flatten | length) > 0
@@ -225,7 +271,7 @@
     that:
       - >-
         item.device in
-        (router_network_devices
+        (router_network_present_devices
          | selectattr('type', 'equalto', 'bridge')
          | map(attribute='name') | list)
       - >-
@@ -239,13 +285,13 @@
       - >-
         (item.ports | map(attribute='name') | list
          | difference(
-             router_network_devices
+             router_network_present_devices
              | selectattr('name', 'equalto', item.device)
              | map(attribute='ports') | first | default([])
            )
          | length) == 0
       - >-
-        (router_network_devices
+        (router_network_present_devices
          | selectattr('name', 'equalto', item.device)
          | selectattr('vlan_filtering', 'defined')
          | selectattr('vlan_filtering', 'equalto', true)

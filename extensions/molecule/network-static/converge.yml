@@ -60,8 +60,17 @@
             type: 8021q
             ifname: wan
             vid: 69
+          - name: wan.80
+            type: 8021q
+            ifname: wan
+            vid: 80
+          - name: br-guest
+            type: bridge
+            ports:
+              - wan.80
           - name: br-empty
             type: bridge
+            bridge_empty: true
         router_network_bridge_vlans:
           - device: br-lan
             vlan: 69

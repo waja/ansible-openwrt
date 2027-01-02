@@ -58,6 +58,9 @@
        | flatten }}
   when: router_network_interface_mode == 'static'
 
+- name: Prepare bridge and 802.1Q device settings
+  ansible.builtin.import_tasks: prepare_devices.yml
+
 - name: Manage optional MAC-based physical interface naming
   ansible.builtin.import_tasks: iface_names.yml
 
@@ -65,7 +68,6 @@
   ansible.builtin.set_fact:
     router_network_interface_operations: []
   changed_when: false
-  when: router_network_interfaces | length > 0
 
 - name: Build network interface operations
   ansible.builtin.set_fact:
@@ -154,12 +156,63 @@
     label: "{{ item.key }}"
   when: router_network_interfaces | length > 0
 
-- name: Apply network interface settings in one UCI transaction
-  community.openwrt.uci:
-    autocommit: true
-    operations: "{{ router_network_interface_operations }}"
-  when: router_network_interfaces | length > 0
-  notify: Reload network
+# With autocommit, the uci module commits the staged changes of all packages.
+# Commit only network in a second task. If one of them fails, restore what was
+# staged before, so that a later commit cannot apply half a run.
+- name: Apply network settings or restore the staged changes
+  when: >-
+    (router_network_device_operations
+     + router_network_interface_operations) | length > 0
+  block:
+    - name: Save network changes that are already staged
+      ansible.builtin.raw: |
+        saved=/tmp/router-network-staged
+        if ! mkdir -m 700 "$saved"; then
+          echo "An earlier run was interrupted and left $saved with the"
+          echo "changes staged before it. Check 'uci changes network', restore"
+          echo "$saved/network to /tmp/.uci/network if needed, or delete"
+          echo "$saved."
+          exit 1
+        fi
+        if [ -e /tmp/.uci/network ]; then
+          cp /tmp/.uci/network "$saved/network"
+        else
+          : > "$saved/network"
+        fi || { rm -rf "$saved"; exit 1; }
+      changed_when: false
+
+    - name: Apply or restore network changes
+      block:
+        - name: Stage network settings
+          community.openwrt.uci:
+            operations: >-
+              {{ router_network_device_operations
+                 + router_network_interface_operations }}
+          register: router_network_apply_result
+
+        - name: Commit network settings  # noqa: no-handler
+          community.openwrt.uci:
+            command: commit
+            config: network
+          when: router_network_apply_result is changed
+          notify: Reload network
+      rescue:
+        - name: Restore the previously staged network changes
+          ansible.builtin.raw: |
+            mkdir -p -m 700 /tmp/.uci &&
+              mv /tmp/router-network-staged/network /tmp/.uci/network &&
+              rmdir /tmp/router-network-staged
+          changed_when: false
+
+        - name: Report network configuration failure
+          ansible.builtin.fail:
+            msg: >-
+              Applying the network configuration failed and nothing was
+              changed: {{ ansible_failed_result.msg }}
+
+    - name: Remove the copy of the staged network changes
+      ansible.builtin.raw: rm -rf /tmp/router-network-staged
+      changed_when: false
 
 - name: Validate DHCP interface settings
   ansible.builtin.assert:
@@ -207,9 +260,16 @@
     label: "{{ item.key }}"
   when: item.value.dhcp is defined
 
-- name: Apply configured IPv4 DHCP settings in one UCI transaction
+- name: Stage configured IPv4 DHCP settings
   community.openwrt.uci:
-    autocommit: true
     operations: "{{ router_network_dhcp_operations }}"
+  when: router_network_dhcp_operations | length > 0
+
+# This also commits settings that an interrupted run left staged. A commit in
+# the operations above would leave the committed changes staged.
+- name: Commit configured IPv4 DHCP settings
+  community.openwrt.uci:
+    command: commit
+    config: dhcp
   when: router_network_dhcp_operations | length > 0
   notify: Restart dnsmasq
