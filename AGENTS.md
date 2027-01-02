@@ -31,7 +31,7 @@ Molecule tests run in Docker against the OpenWrt releases listed in
 - `extensions/molecule/default/` – Molecule scenario for hostname,
   firewall zones, packages, and base services
 - `extensions/molecule/network-static/` – isolated configuration-only
-  tests for static IPv4 settings
+  tests for static IPv4 settings, bridges, and 802.1Q VLAN devices
 - `extensions/molecule/network-dhcp/` – isolated configuration-only
   tests for DHCP client settings and IPv4 DHCP server status
 - `roles/router_system/` – manages hostname, timezone, NTP, logging, ASU
@@ -43,7 +43,7 @@ Molecule tests run in Docker against the OpenWrt releases listed in
 - `roles/router_packages/` – dynamically installs the default package list
 - `roles/router_base/` – enables core services and removes obsolete config
 - `roles/router_network/` – manages explicitly configured IPv4 interface
-  addressing and DHCP server settings
+  addressing, DHCP server settings, bridges, and 802.1Q VLAN devices
 - `roles/router_snmpd/` – optionally replaces the default SNMP community
   while retaining the package's read-only access mappings
 - `roles/router_librenms/` – deploys pinned LibreNMS scripts and manages
@@ -412,7 +412,11 @@ Always select dynamically via the fact set by
 - `router_network` owns explicitly listed IPv4 interface addressing
   (`dhcp` or `static`) and optional per-interface DHCP server status via
   `router_network_interfaces.<interface>.dhcp.enabled`. Omitted `dhcp`
-  settings and unlisted interfaces are left untouched.
+  settings and unlisted interfaces are left untouched. It also manages the
+  bridges and 802.1Q devices listed in `router_network_devices`, matching
+  UCI sections by device name. Unlisted devices are left untouched; removal
+  requires `state: absent`. DSA bridge VLANs and bridges with
+  `vlan_filtering: true` are only validated so far.
   Mixed interface modes, DHCPv6, and IPv6 Router Advertisements are out
   of scope.
 - `router_package_audit` is optional because it requires the saved

@@ -27,7 +27,7 @@ ansible-playbook -i inventory.ini playbooks/site.yml --limit router1
 
 Review the intended inventory changes before applying them. In particular,
 `router_network` can interrupt connectivity when it changes interface
-addressing.
+addressing, bridges, or VLAN devices.
 
 ## Run a selected role
 
@@ -51,7 +51,7 @@ roles that may be prerequisites; review the selected tasks before execution.
 
 | Role | Purpose | Guide |
 | --- | --- | --- |
-| `router_network` | Explicit IPv4 interface addressing and per-interface DHCP server status | [Network](roles/router_network.md) |
+| `router_network` | Bridges, 802.1Q VLAN devices, explicit IPv4 interface addressing, and per-interface DHCP server status | [Network](roles/router_network.md) |
 | `router_system` | Hostname, timezone, NTP, logging, ASU client, and additional Dropbear listeners | [System](roles/router_system.md) |
 | `router_firewall` | Default policies, declarative zones, rules and DNAT/SNAT redirects, plus optional Dropbear WAN access | [Firewall](roles/router_firewall.md) |
 | `router_packages` | Requested packages and packages required by managed services | [Packages](roles/router_packages.md) |
