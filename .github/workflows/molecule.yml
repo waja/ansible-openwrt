@@ -467,6 +467,7 @@ jobs:
               status = 'FAIL'
 
           data = {
+              'attempt': int(os.environ['GITHUB_RUN_ATTEMPT']),
               'openwrt': os.environ['OPENWRT_VERSION'],
               'scenario': os.environ['SCENARIO'],
               'status': status,
@@ -485,13 +486,15 @@ jobs:
           )
           PY
 
+      # Artifact IDs are not chronological, so download-artifact can pick an
+      # older attempt among equal names. Keep the names unique per attempt.
       - name: Upload matrix result
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: >-
             molecule-result-${{ matrix.openwrt_version }}-
-            ${{ matrix.scenario }}
+            ${{ matrix.scenario }}-attempt-${{ github.run_attempt }}
           path: matrix-results/*.json
           if-no-files-found: error
           retention-days: 1
@@ -553,8 +556,11 @@ jobs:
                       raise ValueError(
                           'OpenWrt version and scenario must be strings'
                       )
+                  if not isinstance(data['attempt'], int):
+                      raise ValueError('Run attempt must be an integer')
                   key = (data['openwrt'], data['scenario'])
-                  if key in results:
+                  previous = results.get(key)
+                  if previous and previous['attempt'] == data['attempt']:
                       errors.append(f'Duplicate result for {key[0]} / {key[1]}')
                   if (
                       data['status'] not in ('PASS', 'FAIL', 'CANCELLED')
@@ -585,7 +591,9 @@ jobs:
                           'Result filename does not match its identity: '
                           + path.name
                       )
-                  results[key] = data
+                  # A partial re-run keeps the results of earlier attempts.
+                  if not previous or previous['attempt'] < data['attempt']:
+                      results[key] = data
               except (OSError, ValueError, KeyError, TypeError) as exc:
                   errors.append(f'Malformed result {path.name}: {exc}')
 
@@ -652,7 +660,10 @@ jobs:
               for key in sorted(set(results) - expected):
                   errors.append(f'Unexpected result for {key[0]} / {key[1]}')
           else:
+              run_attempt = int(os.environ['GITHUB_RUN_ATTEMPT'])
               for version, scenario in sorted(results):
+                  if results[version, scenario]['attempt'] < run_attempt:
+                      continue
                   errors.append(
                       'Unexpected artifact for skipped matrix: '
                       f'{version} / {scenario}'
